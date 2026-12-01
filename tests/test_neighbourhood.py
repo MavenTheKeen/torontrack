@@ -134,3 +134,41 @@ def test_refresh_and_street_summary(settings, monkeypatch):
     body = client.get("/api/street", params={"at": "43.67,-79.44"}).json()
     assert body["ward"]["name"] == "Davenport" and body["requests"]["total"] == 3
     assert body["road_work"] == [] and body["collection"] is None
+    assert body["snow"] is None  # No snow or ice requests in the fixture.
+
+
+class SnowConn:
+    def __init__(self, latest, rows):
+        self.results = [[{"day": latest}], rows]
+
+    def execute(self, sql, params=None):
+        rows = self.results.pop(0)
+        return type("R", (), {"fetchall": lambda _: rows, "fetchone": lambda _: rows[0]})()
+
+
+def test_ward_snow_groups_requests_and_ranks_the_ward():
+    rows = [
+        {"ward": 1, "request_type": "Sidewalk Snow Clearing Required", "n": 50},
+        {"ward": 1, "request_type": "Driveway-Blocked By Windrow", "n": 20},
+        {"ward": 1, "request_type": "Road Plowing Request", "n": 30},
+        {"ward": 1, "request_type": "Boulevard Plow Damage", "n": 5},
+        {"ward": 2, "request_type": "Road Plowing Request", "n": 200},
+        {"ward": 3, "request_type": "Road Plowing Request", "n": 10},
+    ]
+    snow = neighbourhood.ward_snow(SnowConn(date(2026, 10, 29), rows), 1)
+    assert (snow["winter"], snow["complete"], snow["through"]) == (
+        "2025–26",
+        True,
+        date(2026, 4, 30),
+    )
+    assert (snow["requests"], snow["rank"], snow["wards"], snow["ward_median"]) == (105, 2, 3, 105)
+    assert snow["groups"] == [
+        {"group": "Sidewalks, walkways and bus stops", "requests": 50},
+        {"group": "Driveways blocked by plowed snow", "requests": 20},
+        {"group": "Roads, laneways and bridges", "requests": 30},
+        {"group": "Other snow and ice", "requests": 5},
+    ]
+    # Early in a winter, the one before is shown.
+    early = neighbourhood.ward_snow(SnowConn(date(2026, 11, 20), rows), 1)
+    assert early["winter"] == "2025–26"
+    assert neighbourhood.ward_snow(SnowConn(None, []), 1) is None

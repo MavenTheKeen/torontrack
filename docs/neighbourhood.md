@@ -25,9 +25,16 @@ The scheduler runs the load daily at 10:50 UTC (`service_requests`).
 - road work and closures in effect within 500 m, nearest first, measured to the
   restriction's path ([road restrictions](roads.md));
 - its ward and the ward's five most common 311 request types in the 30 days up to the
-  newest day loaded, each with the city-wide count of that type.
+  newest day loaded, each with the city-wide count of that type;
+- the ward's snow and ice requests to 311 in the latest winter (November to April) with
+  data, grouped into sidewalks, driveways blocked by plowed snow, and roads, with the
+  ward's rank among the 25 wards and the median ward. Request types renamed over the years
+  are matched by their words (snow, plow, windrow, ice, salt); Toronto Water's salting of
+  its own sites is left out. Until a winter has 45 days of data, the one before is shown.
+  The City publishes no open data on where its plows have been (PlowTO is a map only), so
+  this is what residents reported, not a measure of clearing.
 
-An address or place card on the map shows all three, with a Save button. A saved street is
+An address or place card on the map shows all of these, with a Save button. A saved street is
 kept in the browser only, with its coordinates rounded to three decimal places (about
 100 m), and appears on the Status page with its next collection, the number of road works
 nearby and the ward's most common request.

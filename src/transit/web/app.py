@@ -945,6 +945,11 @@ def create_app(
             return {
                 "ward": ward,
                 "requests": neighbourhood.ward_requests(conn, ward["number"]) if ward else None,
+                "snow": slow.get(
+                    f"snow:{ward['number']}", lambda: neighbourhood.ward_snow(conn, ward["number"])
+                )
+                if ward
+                else None,
                 "collection": waste.collection(conn, lat, lon, today),
                 "road_work": neighbourhood.nearby_restrictions(roads.active(conn, now), lat, lon),
             }

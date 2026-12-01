@@ -230,6 +230,71 @@ def ward_requests(conn, ward: int) -> dict:
     }
 
 
+# Snow and ice requests to 311, by what was left uncleared. The City's request types were
+# renamed over the years, so each group matches every name it has used. Toronto Water's
+# salting of its own sites is left out.
+SNOW = r"\m(snow|plow\w*|windrow|icy|ice|salt\w*|snowbank)\M"
+SNOW_GROUPS = (
+    ("Sidewalks, walkways and bus stops", r"sidewalk|walkway|bus stop|school|intersection"),
+    ("Driveways blocked by plowed snow", r"driveway|windrow"),
+    ("Roads, laneways and bridges", r"road|laneway|bridge"),
+)
+SNOW_OTHER = "Other snow and ice"
+
+
+def _winter(day: date) -> tuple[date, date]:
+    """The November-to-April winter that a day in or after it belongs to."""
+    year = day.year if day.month >= 11 else day.year - 1
+    return date(year, 11, 1), date(year + 1, 5, 1)
+
+
+def ward_snow(conn, ward: int) -> dict | None:
+    """The ward's snow and ice requests to 311 in the latest winter with data, against the
+    other wards. Wards were drawn with similar populations, so counts compare fairly."""
+    latest = conn.execute(
+        """SELECT max(day) AS day FROM normalized.service_requests_daily
+           WHERE request_type ~* %s AND division <> 'Toronto Water'""",
+        (SNOW,),
+    ).fetchone()["day"]
+    if latest is None:
+        return None
+    start, end = _winter(latest)
+    if (latest - start).days < 45:  # Too early in a winter to say much: the one before.
+        start, end = _winter(start - timedelta(days=1))
+    rows = conn.execute(
+        """SELECT ward, request_type, sum(requests)::int AS n
+           FROM normalized.service_requests_daily
+           WHERE day >= %s AND day < %s AND ward <> 0
+             AND request_type ~* %s AND division <> 'Toronto Water'
+           GROUP BY 1, 2""",
+        (start, end, SNOW),
+    ).fetchall()
+    totals: dict[int, int] = {}
+    groups = {name: 0 for name, _ in SNOW_GROUPS} | {SNOW_OTHER: 0}
+    for r in rows:
+        totals[r["ward"]] = totals.get(r["ward"], 0) + r["n"]
+        if r["ward"] == ward:
+            name = next(
+                (g for g, pattern in SNOW_GROUPS if re.search(pattern, r["request_type"], re.I)),
+                SNOW_OTHER,
+            )
+            groups[name] += r["n"]
+    if ward not in totals:
+        return None
+    ordered = sorted(totals.values())
+    median = ordered[len(ordered) // 2]
+    return {
+        "winter": f"{start.year}–{str(end.year)[2:]}",
+        "through": min(latest, end - timedelta(days=1)),
+        "complete": latest >= date(end.year, 4, 1),
+        "requests": totals[ward],
+        "rank": 1 + sum(1 for n in totals.values() if n > totals[ward]),
+        "wards": len(totals),
+        "ward_median": median,
+        "groups": [{"group": g, "requests": n} for g, n in groups.items() if n],
+    }
+
+
 def _metres_to_path(lat: float, lon: float, path: list) -> float:
     """Shortest distance from a point to a polyline of [lon, lat], on a local flat plane."""
     scale = math.cos(math.radians(lat))

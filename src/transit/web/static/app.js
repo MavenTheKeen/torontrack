@@ -2228,10 +2228,22 @@ function streetBlock(view, [lon, lat]) {
           el("p", { class: "sheet-label" }, `311 requests in Ward ${s.ward.number}, ${s.ward.name}`),
           el("p", { class: "muted small" }, `${numberFmt.format(r.total)} in the ${r.days} days to ${inspectedOn(r.through)}; the most common:`),
           el("ul", { class: "sheet-list" }, r.top.map((t) => el("li", { class: "arrival-row" }, el("span", {}, t.type), el("span", { class: "mins" }, numberFmt.format(t.requests)))))) : null,
+        s.ward && s.snow ? snowBlock(s.ward, s.snow) : null,
         s.ward || c ? el("p", { class: "muted small" }, "City of Toronto Open Data. Saving keeps this place, rounded to about 100 m, on this device only.") : null);
     })
     .catch(() => {});
   return block;
+}
+
+// Snow and ice requests to 311 from the ward last winter, against the other wards. The
+// City has no open data on where its plows have been, so this is what residents reported.
+function snowBlock(ward, snow) {
+  const compared = snow.requests > snow.ward_median * 1.15 ? "more than" : snow.requests < snow.ward_median * 0.85 ? "fewer than" : "about as many as";
+  return el("div", { class: "sheet-block" },
+    el("p", { class: "sheet-label" }, `Snow and ice, winter ${snow.winter}${snow.complete ? "" : " so far"}`),
+    el("p", {}, `${numberFmt.format(snow.requests)} requests to 311 from Ward ${ward.number} about uncleared snow or ice: ${compared} most wards (median ${numberFmt.format(snow.ward_median)}), ${ordinal(snow.rank)} of ${snow.wards}.`),
+    el("ul", { class: "sheet-list" }, snow.groups.map((g) => el("li", { class: "arrival-row" }, el("span", {}, g.group), el("span", { class: "mins" }, numberFmt.format(g.requests))))),
+    el("p", { class: "muted small" }, "A request is a report, not a measured failure: busy streets and bigger storms bring more. Wards have similar populations."));
 }
 
 function bikeParkingText(b) {

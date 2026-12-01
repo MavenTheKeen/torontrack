@@ -30,6 +30,7 @@ def dag_bag():
         "weather_hourly",
         "regional_schedule",
         "road_restrictions",
+        "bike_forecast",
         "bikeshare_trips",
         "city_events",
         "ticketed_events",
