@@ -60,6 +60,25 @@ def test_cache_computes_once_for_simultaneous_misses():
     assert cache.get("bad", lambda: "ok") == "ok"  # A failure is not kept.
 
 
+def test_background_cache_serves_the_old_value_while_rebuilding():
+    clock = Clock()
+    cache = TTLCache(15, clock=clock)
+
+    def get(compute):
+        value = cache.get("k", compute, background=True)
+        if thread := cache.refreshing.get("k"):
+            thread.join()
+        return value
+
+    assert get(lambda: "a") == "a"  # Nothing cached yet: computed while waiting.
+    clock.now = 16
+    assert get(lambda: int("x")) == "a"  # Expired: the old value while rebuilding.
+    assert get(lambda: "b") == "a"  # The failed rebuild kept "a"; this one stores "b".
+    assert get(lambda: "c") == "b"
+    clock.now = 31
+    assert get(lambda: "d") == "b"
+
+
 def test_rate_limit_is_per_client_sliding_minute():
     clock = Clock()
     limiter = RateLimiter(2, clock=clock)

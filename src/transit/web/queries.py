@@ -562,14 +562,13 @@ def station(conn, version: str, key: str, now: datetime) -> dict:
 def nearest_bikes(conn, lat: float, lon: float, now: datetime, limit: int = 2) -> dict:
     """Nearest Bike Share docks from the latest successful Bike Share collection."""
     rows = conn.execute(
-        """WITH latest AS (
-             SELECT collection_id, collected_at FROM ops.ingestion_runs
-             WHERE status = 'succeeded' ORDER BY collected_at DESC LIMIT 1)
-           SELECT s.station_id, s.name, s.lat, s.lon, s.num_bikes_available,
-                  s.num_docks_available, s.is_renting, s.station_reported_at, l.collected_at
-           FROM latest l
-           JOIN normalized.station_observations s USING (collection_id)
-           WHERE s.observed
+        """SELECT s.station_id, s.name, s.lat, s.lon, s.num_bikes_available,
+                  s.num_docks_available, s.is_renting, s.station_reported_at, s.collected_at
+           FROM normalized.station_observations s
+           WHERE s.collection_id = (SELECT collection_id FROM ops.ingestion_runs
+                                    WHERE status = 'succeeded'
+                                    ORDER BY collected_at DESC LIMIT 1)
+             AND s.observed
            ORDER BY (s.lat - %(lat)s) ^ 2 + ((s.lon - %(lon)s) * cos(radians(%(lat)s))) ^ 2
            LIMIT %(limit)s""",
         {"lat": lat, "lon": lon, "limit": limit},
@@ -633,17 +632,18 @@ def map_network(conn, version: str) -> dict:
 
 def bike_docks(conn, now: datetime) -> dict:
     """Every dock in the latest successful Bike Share collection. As on the dashboard, a
-    dock that is not installed or whose own report is stale has no current availability."""
+    dock that is not installed or whose own report is stale has no current availability.
+    The collection is compared as a value so that Postgres looks up its rows by index;
+    joined from a subquery, it scanned every observation (seconds, not milliseconds)."""
     rows = conn.execute(
-        """WITH latest AS (
-             SELECT collection_id, collected_at FROM ops.ingestion_runs
-             WHERE status = 'succeeded' ORDER BY collected_at DESC LIMIT 1)
-           SELECT s.station_id, s.name, s.lat, s.lon, s.capacity, s.num_bikes_available,
+        """SELECT s.station_id, s.name, s.lat, s.lon, s.capacity, s.num_bikes_available,
                   s.num_docks_available, s.is_installed, s.is_renting, s.is_returning,
-                  s.station_reported_at, l.collected_at
-           FROM latest l
-           JOIN normalized.station_observations s USING (collection_id)
-           WHERE s.observed
+                  s.station_reported_at, s.collected_at
+           FROM normalized.station_observations s
+           WHERE s.collection_id = (SELECT collection_id FROM ops.ingestion_runs
+                                    WHERE status = 'succeeded'
+                                    ORDER BY collected_at DESC LIMIT 1)
+             AND s.observed
            ORDER BY s.station_id""",
     ).fetchall()
     collected_at = rows[0]["collected_at"] if rows else None
