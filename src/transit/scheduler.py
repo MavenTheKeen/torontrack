@@ -67,6 +67,7 @@ JOBS = (
         timeout_min=20,
     ),
     Job("waste_collection", "40 10 * * *", (("waste-refresh",),)),
+    Job("bike_forecast", "15 8 * * *", (("bike-forecast-refresh",),), timeout_min=15),
     Job("service_requests", "50 10 * * *", (("neighbourhood-refresh",),), timeout_min=30),
     Job(
         "recreation",

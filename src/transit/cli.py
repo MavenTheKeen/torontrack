@@ -10,6 +10,7 @@ from transit import (
     air_quality,
     alerts,
     beaches,
+    bike_forecast,
     bike_lanes,
     events,
     exports,
@@ -99,6 +100,7 @@ def main():
     commands.add_parser(
         "recreation-refresh", help="Load City of Toronto drop-in skating and swimming"
     )
+    commands.add_parser("bike-forecast-refresh", help="Summarise each dock's typical bikes by hour")
     commands.add_parser("air-quality-refresh", help="Load the AQHI for Toronto from ECCC")
     commands.add_parser(
         "weather-now-refresh", help="Load ECCC's Toronto city page weather and radar images"
@@ -284,6 +286,8 @@ def main():
                     client.close()
                 if result["status"] == "failed":
                     raise FetchError(f"Weather now refresh failed: {result['error']}")
+            elif args.command == "bike-forecast-refresh":
+                result = bike_forecast.refresh(settings.database_url)
             elif args.command == "air-quality-refresh":
                 client = FeedClient()
                 try:

@@ -984,9 +984,7 @@ def elevator_history(conn, now: datetime) -> dict:
         field = "elevator_hours" if kind == "elevator" else "escalator_hours"
         station[field] += hours
         station["devices"] += 1
-    ranked = sorted(
-        stations.values(), key=lambda s: (-s["elevator_hours"], -s["escalator_hours"])
-    )
+    ranked = sorted(stations.values(), key=lambda s: (-s["elevator_hours"], -s["escalator_hours"]))
     for rank, s in enumerate(ranked, 1):
         s["elevator_hours"] = round(s["elevator_hours"])
         s["escalator_hours"] = round(s["escalator_hours"])

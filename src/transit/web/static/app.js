@@ -2279,6 +2279,41 @@ function showFlows(view, id, data) {
   source.setData(featureCollection(destinations.map((d) => ({ type: "Feature", geometry: { type: "LineString", coordinates: [[from.lon, from.lat], [d.lon, d.lat]] }, properties: { share: d.trips / max } }))));
 }
 
+// The dock's usual bikes this hour and the next three, from eight weeks of the site's own
+// collections (transit.bike_forecast).
+function hourText(hour) {
+  return hour === 0 ? "12 am" : hour < 12 ? `${hour} am` : hour === 12 ? "12 pm" : `${hour - 12} pm`;
+}
+
+function typicalRange(h) {
+  if (h.bikes_high === 0) return "usually empty";
+  if (h.bikes_low === h.bikes_high) return `usually ${plural(h.bikes_median, "bike", "bikes")}`;
+  return `usually ${h.bikes_low} to ${h.bikes_high} bikes`;
+}
+
+function dockTypicalBlock(data) {
+  return el(
+    "div",
+    { class: "sheet-block" },
+    el("p", { class: "sheet-label" }, data.hours[0].weekend ? "Usually on weekends" : "Usually on weekdays"),
+    el("ul", { class: "sheet-list" }, data.hours.map((h) =>
+      el("li", {}, el("strong", {}, hourText(h.hour)), ` ${typicalRange(h)}`,
+        h.empty_pct >= 25 ? el("span", { class: "warn small" }, ` · empty ${h.empty_pct}% of the time`) : null,
+        h.full_pct >= 25 ? el("span", { class: "warn small" }, ` · full ${h.full_pct}% of the time`) : null))),
+    el("p", { class: "muted small" }, "The middle half of what this dock had at that hour over the last eight weeks. Not a promise: a group ride or a rebalancing truck can change it."),
+  );
+}
+
+async function loadDockTypical(view, id) {
+  try {
+    const data = await api(`/api/docks/${encodeURIComponent(id)}/typical`);
+    if (!view.selected || view.selected.kind !== "dock" || view.selected.id !== id) return;
+    view.sheetBody.append(dockTypicalBlock(data));
+  } catch {
+    /* Too new a dock, or no summary built yet. */
+  }
+}
+
 async function loadDockTrips(view, id) {
   try {
     const data = await api(`/api/docks/${encodeURIComponent(id)}/trips`);
@@ -4092,7 +4127,10 @@ function openSheet(view, kind, id) {
   if (kind === "regional-station") loadRegionalStationSheet(view, id);
   const flows = view.map.getSource("flows");
   if (flows) flows.setData(featureCollection([]));
-  if (kind === "dock") loadDockTrips(view, id);
+  if (kind === "dock") {
+    // The usual bikes come first in the sheet, then the trips (and their flow lines).
+    loadDockTypical(view, id).finally(() => loadDockTrips(view, id));
+  }
   if (kind === "food") loadFoodSheet(view, id);
 }
 

@@ -52,6 +52,7 @@ Other DAGs, each also paused until unpaused, include:
 | `recreation` | 11:00 | `recreation-refresh`, `beaches-refresh` and `patios-refresh`: loads City of Toronto drop-in skating and swimming, recreation facilities, beach water quality and CaféTO patios ([skating, swimming and beaches](recreation.md)) |
 | `service_requests` | 10:50 | `neighbourhood-refresh`: loads City of Toronto wards and 311 service requests, skipping unchanged years ([wards and 311](neighbourhood.md)) |
 | `waste_collection` | 10:40 | `waste-refresh`: loads City of Toronto curbside collection areas and pickup schedule ([curbside collection](waste.md)) |
+| `bike_forecast` | 08:15 | `bike-forecast-refresh`: summarises the last eight weeks of Bike Share collections into each dock's typical bikes by weekday or weekend hour, shown on the map's dock sheet ("Usually on weekdays"); holidays count as weekdays |
 | `ticketed_events` | every 6 h at :20 | `ticketed-events-refresh`: loads Ticketmaster concerts, games and shows for the next 14 days ([events](events.md#concerts-games-and-shows-ticketmaster)) |
 
 The collection ID hashes DAG ID + run ID. Clearing a task reuses stored raw data.

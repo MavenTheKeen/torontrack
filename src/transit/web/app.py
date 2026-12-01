@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 from transit import (
     air_quality,
     beaches,
+    bike_forecast,
     events,
     findings,
     food_inspections,
@@ -751,6 +752,20 @@ def create_app(
             return data
 
         return cached(f"dock-trips:{station_id}", build, BIKES_ATTRIBUTION)
+
+    @app.get("/api/docks/{station_id}/typical")
+    def dock_typical(station_id: str):
+        """The dock's usual bikes this hour and the next few (transit.bike_forecast)."""
+        if not station_id.isalnum() or len(station_id) > 12:
+            raise HTTPException(status_code=404, detail="Unknown dock")
+
+        def build(conn, now):
+            data = bike_forecast.typical(conn, station_id, now)
+            if data is None:
+                raise queries.NotFound(f"No typical availability for dock {station_id}")
+            return data
+
+        return cached(f"dock-typical:{station_id}", build, BIKES_ATTRIBUTION)
 
     @app.get("/api/events")
     def city_events():
