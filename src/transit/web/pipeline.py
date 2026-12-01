@@ -433,3 +433,115 @@ def pipeline_status(conn, now: datetime) -> dict:
         "official_delays": official_delays(conn),
         "data": data_volume(conn),
     }
+
+
+# The data tracker (#/data): what the site holds, by source. Collected sources grow every
+# minute; their rows are PostgreSQL's live tuple counts, which follow inserts within
+# seconds, and their rate is the last 24 hours' rows.
+TRACKED = (
+    # key, label, group, table, time column (collected sources only)
+    ("subway", "Subway train visits", "collected", "normalized.ttc_train_stop_events",
+     "first_seen_at"),
+    ("surface", "Bus and streetcar stop passages", "collected",
+     "normalized.ttc_surface_passages", "passed_at"),
+    ("bikes", "Bike Share dock readings", "collected", "normalized.observations", None),
+    ("polls", "Live feed polls", "collected", "ops.ttc_poll_runs", "started_at"),
+    ("train_gaps", "Gaps between trains measured", "derived", "analytics.ttc_headways", None),
+    ("surface_gaps", "Gaps between buses and streetcars measured", "derived",
+     "analytics.ttc_surface_headways", None),
+    ("food", "Food safety inspections", "loaded", "normalized.food_inspections", None),
+    ("weather", "Hours of weather", "loaded", "normalized.weather_hourly", None),
+    ("delays", "TTC subway delay log entries", "loaded", "normalized.ttc_official_delays",
+     None),
+    ("beaches", "Beach water samples", "loaded", "normalized.beach_samples", None),
+)  # fmt: skip
+# Loaded datasets stored as daily or per-file counts: the number of records they stand for.
+SUMMED = (
+    ("trips", "Bike Share trips",
+     "SELECT coalesce(sum(trips), 0) AS n FROM normalized.bikeshare_trip_files"),
+    ("requests", "311 service requests",
+     "SELECT coalesce(sum(requests), 0) AS n FROM normalized.service_requests_daily"),
+)  # fmt: skip
+GROWTH_DAYS = 30
+
+
+def data_totals(conn) -> dict:
+    """Live row counts of the tracked tables and the database size: cheap, from statistics."""
+    rows = conn.execute(
+        """SELECT t.name, s.n_live_tup AS n
+           FROM unnest(%s::text[], %s::text[]) AS t(name, tbl)
+           LEFT JOIN pg_stat_user_tables s ON s.relid = to_regclass(t.tbl)""",
+        ([k for k, *_ in TRACKED], [t[3] for t in TRACKED]),
+    ).fetchall()
+    size = conn.execute("SELECT pg_database_size(current_database()) AS b").fetchone()["b"]
+    return {"rows": {r["name"]: r["n"] or 0 for r in rows}, "database_bytes": size}
+
+
+def data_growth(conn, now: datetime) -> dict:
+    """Rows added per Toronto day over the last GROWTH_DAYS for the collected sources, their
+    rows in the last 24 hours, and the record counts of the summed datasets. Hourly."""
+    today = now.astimezone(TORONTO).date()
+    since = datetime.combine(today - timedelta(days=GROWTH_DAYS - 1), datetime.min.time(), TORONTO)
+    day_ago = now - timedelta(days=1)
+    queries = {
+        key: f"""SELECT ({column} AT TIME ZONE 'America/Toronto')::date AS d, count(*) AS n,
+                        count(*) FILTER (WHERE {column} >= %(day_ago)s) AS recent
+                 FROM {table} WHERE {column} >= %(since)s AND {column} < %(now)s GROUP BY 1"""
+        for key, _, group, table, column in TRACKED
+        if column
+    }
+    queries["bikes"] = """SELECT (c.collected_at AT TIME ZONE 'America/Toronto')::date AS d,
+                                 count(*) AS n,
+                                 count(*) FILTER (WHERE c.collected_at >= %(day_ago)s) AS recent
+                          FROM normalized.collections c
+                          JOIN normalized.observations o USING (collection_key)
+                          WHERE c.collected_at >= %(since)s AND c.collected_at < %(now)s
+                          GROUP BY 1"""
+    days = [today - timedelta(days=GROWTH_DAYS - 1 - i) for i in range(GROWTH_DAYS)]
+    daily, per_day = {}, {}
+    for key, sql in queries.items():
+        found = {
+            r["d"]: r for r in conn.execute(sql, {"since": since, "now": now, "day_ago": day_ago})
+        }
+        daily[key] = [found[d]["n"] if d in found else 0 for d in days]
+        per_day[key] = sum(r["recent"] for r in found.values())
+    summed = {key: conn.execute(sql).fetchone()["n"] for key, _, sql in SUMMED}
+    return {"days": days, "daily": daily, "per_day": per_day, "summed": summed}
+
+
+def data_tracker(totals: dict, growth: dict, now: datetime) -> dict:
+    sources = []
+    for key, label, group, _, _ in TRACKED:
+        sources.append(
+            {
+                "key": key,
+                "label": label,
+                "group": group,
+                "rows": totals["rows"].get(key, 0),
+                "per_day": growth["per_day"].get(key),
+            }
+        )
+    for key, label, _ in SUMMED:
+        sources.append(
+            {
+                "key": key,
+                "label": label,
+                "group": "loaded",
+                "rows": growth["summed"][key],
+                "per_day": None,
+            }
+        )
+    return {
+        "as_of": now,
+        "total_rows": sum(s["rows"] for s in sources),
+        "database_bytes": totals["database_bytes"],
+        "sources": sources,
+        "growth": {
+            "days": growth["days"],
+            "series": [
+                {"key": k, "label": label, "values": growth["daily"][k]}
+                for k, label, *_ in TRACKED
+                if k in growth["daily"]
+            ],
+        },
+    }

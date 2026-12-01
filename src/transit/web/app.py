@@ -1257,6 +1257,21 @@ def create_app(
             store=slow,
         )
 
+    @app.get("/api/data")
+    def data_tracker():
+        """How much the site holds, by source, and how fast it grows (#/data). Totals are
+        live; the daily growth is rebuilt hourly in the background."""
+
+        def build(conn, now):
+            growth = slow.get(
+                "data-growth",
+                lambda: with_conn(lambda c: pipeline.data_growth(c, clock())),
+                background=True,
+            )
+            return pipeline.data_tracker(pipeline.data_totals(conn), growth, now)
+
+        return cached("data", build)
+
     @app.get("/api/stats")
     def project_stats():
         return cached("stats", pipeline.project_stats, store=slow)

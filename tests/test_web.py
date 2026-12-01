@@ -614,3 +614,16 @@ def test_static_files_revalidate_and_libraries_are_cached():
     assert again.status_code == 304
     library = client.get("/static/vendor/pmtiles/pmtiles.js")
     assert library.headers["cache-control"] == "public, max-age=86400"
+
+
+@pytest.mark.integration
+def test_data_tracker_counts_every_source_and_daily_growth(client):
+    body = client.get("/api/data").json()
+    by_key = {s["key"]: s for s in body["sources"]}
+    assert {"subway", "surface", "bikes", "polls", "trips", "requests"} <= set(by_key)
+    assert body["total_rows"] == sum(s["rows"] for s in body["sources"])
+    assert body["database_bytes"] > 0
+    assert len(body["growth"]["days"]) == 30
+    bikes = next(s for s in body["growth"]["series"] if s["key"] == "bikes")
+    assert len(bikes["values"]) == 30 and by_key["bikes"]["group"] == "collected"
+    assert by_key["trips"]["per_day"] is None

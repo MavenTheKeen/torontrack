@@ -1011,3 +1011,8 @@ details.month[open] > summary { color: var(--text); }
   pointer-events: none;
   z-index: 1;
 }
+
+/* Data tracker (#/data). */
+.tracker-total { text-align: center; padding: 20px 16px; }
+.tracker-number { font-family: var(--display); font-size: clamp(2.2rem, 9vw, 3.6rem); font-weight: 700; line-height: 1.05; margin: 0 0 6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.card.stat { border-top: 0; padding: 12px 14px; gap: 2px; }

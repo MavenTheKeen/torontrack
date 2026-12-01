@@ -5245,7 +5245,7 @@ async function renderPipeline() {
       el("dt", {}, "Database size"), el("dd", {}, `${(volume.database_bytes / 1e6).toFixed(0)} MB`),
       el("dt", {}, "Schema version"), el("dd", {}, (volume.schema_version || "–").replaceAll("_", " ")),
     ),
-    el("p", { class: "muted small" }, "Row counts are PostgreSQL's planner estimates, refreshed as tables are analyzed."),
+    el("p", { class: "muted small" }, "Row counts are PostgreSQL's planner estimates, refreshed as tables are analyzed. ", el("a", { href: "#/data" }, "Live data tracker")),
   ];
 }
 
@@ -5630,6 +5630,63 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 }
 
+// The data tracker (#/data). Counts come from the server every refresh; in between, each
+// counter climbs at its source's rate over the last 24 hours, so the page reads live
+// without asking the database every second.
+const DATA_GROUPS = [
+  ["collected", "Collected by this site", "Read from live feeds every 10 seconds to 15 minutes, around the clock."],
+  ["derived", "Measured from what was collected", "Rebuilt every 15 minutes by the dbt models."],
+  ["loaded", "Loaded from open data", "Published datasets, refreshed daily when the source changes."],
+];
+
+function tickingCount(value, perDay) {
+  if (!perDay) return el("span", {}, numberFmt.format(value));
+  return el("span", { "data-tick": value, "data-rate": perDay / 86400, "data-at": Date.now() }, numberFmt.format(value));
+}
+
+setInterval(() => {
+  for (const node of document.querySelectorAll("[data-tick]")) {
+    const grown = Number(node.dataset.tick) + Number(node.dataset.rate) * ((Date.now() - Number(node.dataset.at)) / 1000);
+    node.textContent = numberFmt.format(Math.floor(grown));
+  }
+}, 1000);
+
+async function renderData() {
+  const data = await api("/api/data");
+  const collectedPerDay = data.sources.reduce((sum, s) => sum + (s.per_day || 0), 0);
+  const growth = data.growth;
+  const dayLabel = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric" });
+  return [
+    el("h1", {}, "Data on this site"),
+    el("p", { class: "muted" }, "Everything Torontrack has collected, measured and loaded, counted live."),
+    el("div", { class: "card tracker-total" },
+      el("p", { class: "tracker-number" }, tickingCount(data.total_rows, collectedPerDay)),
+      el("p", { class: "muted" }, `records in all · about ${numberFmt.format(Math.round(collectedPerDay))} more a day · ${(data.database_bytes / 1e9).toFixed(1)} GB database`)),
+    DATA_GROUPS.map(([group, title, note]) => {
+      const sources = data.sources.filter((s) => s.group === group);
+      return sources.length ? [
+        el("h2", {}, title),
+        el("p", { class: "muted small" }, note),
+        el("ul", { class: "grid bare" }, sources.map((s) => el("li", { class: "card stat" },
+          el("b", {}, tickingCount(s.rows, s.per_day)),
+          el("span", {}, s.label),
+          s.per_day ? el("span", {}, `+${numberFmt.format(s.per_day)} in the last 24 hours`) : null))),
+      ] : null;
+    }),
+    growth.series.length ? [
+      el("h2", {}, `Collected per day, last ${growth.days.length} days`),
+      findingChart({
+        kind: "lines",
+        x: growth.days.map((d) => dayLabel.format(new Date(`${d}T12:00:00`))),
+        y_label: "Records per day",
+        series: growth.series.map((s) => ({ name: s.label, values: s.values })),
+      }),
+      el("p", { class: "muted small" }, "Toronto days. Today is still filling. A dip is a day the collector was down or the agency's feed was."),
+    ] : null,
+    el("p", { class: "muted small" }, "Live counts are PostgreSQL's running row counts, so they are close but not exact. Bike Share trips and 311 requests are the records the City's files describe, not table rows. ", el("a", { href: "#/pipeline" }, "Pipeline status")),
+  ];
+}
+
 async function route({ refresh = false } = {}) {
   let [, kind, id, part] = (location.hash || "#/").split("/");
   if (kind === "report") [kind, id] = ["reliability", "report"]; // Old links.
@@ -5660,6 +5717,7 @@ async function route({ refresh = false } = {}) {
     else if (kind === "map") content = await renderMap(id);
     else if (kind === "stop" && id) content = await renderStop(decodeURIComponent(id));
     else if (kind === "pipeline") content = await renderPipeline();
+    else if (kind === "data") content = await renderData();
     else if (kind === "events") content = await renderEvents(id);
     else if (kind === "findings") content = await renderFindings();
     else content = await renderHome();
