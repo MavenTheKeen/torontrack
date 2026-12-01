@@ -622,7 +622,8 @@ def test_data_tracker_counts_every_source_and_daily_growth(client):
     by_key = {s["key"]: s for s in body["sources"]}
     assert {"subway", "surface", "bikes", "polls", "trips", "requests"} <= set(by_key)
     assert body["total_rows"] == sum(s["rows"] for s in body["sources"])
-    assert body["database_bytes"] > 0
+    assert body["database_bytes"] > 0 and body["collecting_since"]
+    assert body["collected_per_day"] == sum(s["per_day"] or 0 for s in body["sources"])
     assert len(body["growth"]["days"]) == 30
     bikes = next(s for s in body["growth"]["series"] if s["key"] == "bikes")
     assert len(bikes["values"]) == 30 and by_key["bikes"]["group"] == "collected"

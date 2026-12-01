@@ -1016,3 +1016,10 @@ details.month[open] > summary { color: var(--text); }
 .tracker-total { text-align: center; padding: 20px 16px; }
 .tracker-number { font-family: var(--display); font-size: clamp(2.2rem, 9vw, 3.6rem); font-weight: 700; line-height: 1.05; margin: 0 0 6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .card.stat { border-top: 0; padding: 12px 14px; gap: 2px; }
+
+/* The running total on the Status page, linking to the data tracker. */
+.data-strip { display: flex; flex-direction: column; gap: 2px; margin: 14px 0; padding: 18px 20px; border-radius: 14px; background: var(--night); color: var(--night-ink); text-decoration: none; border-left: 6px solid var(--line); }
+.data-strip:hover, .data-strip:focus-visible { color: var(--night-ink); outline-offset: 3px; }
+.data-strip-number { font-family: var(--display); font-size: clamp(2rem, 8.5vw, 3.2rem); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.data-strip-label { font-weight: 600; }
+.data-strip-meta { color: var(--night-muted); font-size: 0.85rem; }

@@ -427,13 +427,23 @@ function airLine(air) {
     el("p", { class: "muted small" }, "Air Quality Health Index from 1 (low risk) to 10 and above (very high), Environment and Climate Change Canada."));
 }
 
+// The site's running total of records, ticking at the collection rate (renderData).
+function dataStrip(data) {
+  const since = data.collecting_since ? dayFmt.format(new Date(data.collecting_since)) : null;
+  return el("a", { class: "data-strip", href: "#/data" },
+    el("span", { class: "data-strip-number" }, tickingCount(data.total_rows, data.collected_per_day)),
+    el("span", { class: "data-strip-label" }, "records of Toronto transit and city data, and counting"),
+    el("span", { class: "data-strip-meta" }, `+${numberFmt.format(data.collected_per_day)} a day${since ? ` · collecting since ${since}` : ""} · See the data →`));
+}
+
 async function renderHome() {
-  const [lineData, alertData, airData, rel] = await Promise.all([api("/api/lines"), api("/api/alerts"), api("/api/air").catch(() => null), api("/api/reliability").catch(() => null)]);
+  const [lineData, alertData, airData, rel, dataTotals] = await Promise.all([api("/api/lines"), api("/api/alerts"), api("/api/air").catch(() => null), api("/api/reliability").catch(() => null), api("/api/data").catch(() => null)]);
   const hourly = rel && rel.available ? rel.hourly : {};
   const accessibility = alertData.accessibility;
   const saved = await savedSection(lineData);
   return [
     networkSummary(lineData, alertData),
+    dataTotals ? dataStrip(dataTotals) : null,
     staleNotice(alertData.alerts_as_of, "TTC alerts"),
     airData ? airLine(airData.air) : null,
     saved,
@@ -5653,7 +5663,7 @@ setInterval(() => {
 
 async function renderData() {
   const data = await api("/api/data");
-  const collectedPerDay = data.sources.reduce((sum, s) => sum + (s.per_day || 0), 0);
+  const collectedPerDay = data.collected_per_day;
   const growth = data.growth;
   const dayLabel = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric" });
   return [

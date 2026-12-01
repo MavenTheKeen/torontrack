@@ -473,8 +473,15 @@ def data_totals(conn) -> dict:
            LEFT JOIN pg_stat_user_tables s ON s.relid = to_regclass(t.tbl)""",
         ([k for k, *_ in TRACKED], [t[3] for t in TRACKED]),
     ).fetchall()
-    size = conn.execute("SELECT pg_database_size(current_database()) AS b").fetchone()["b"]
-    return {"rows": {r["name"]: r["n"] or 0 for r in rows}, "database_bytes": size}
+    row = conn.execute(
+        """SELECT pg_database_size(current_database()) AS b,
+                  (SELECT min(collected_at) FROM normalized.collections) AS since"""
+    ).fetchone()
+    return {
+        "rows": {r["name"]: r["n"] or 0 for r in rows},
+        "database_bytes": row["b"],
+        "collecting_since": row["since"],
+    }
 
 
 def data_growth(conn, now: datetime) -> dict:
@@ -534,6 +541,8 @@ def data_tracker(totals: dict, growth: dict, now: datetime) -> dict:
     return {
         "as_of": now,
         "total_rows": sum(s["rows"] for s in sources),
+        "collected_per_day": sum(s["per_day"] or 0 for s in sources),
+        "collecting_since": totals["collecting_since"],
         "database_bytes": totals["database_bytes"],
         "sources": sources,
         "growth": {
