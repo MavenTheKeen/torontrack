@@ -405,7 +405,7 @@ def ghost_routes(conn) -> dict | None:
     rows = conn.execute(
         """WITH names AS (
              SELECT DISTINCT ON (route_id) route_id, short_name, long_name
-             FROM normalized.ttc_routes ORDER BY route_id, feed_version DESC)
+             FROM normalized.ttc_surface_routes ORDER BY route_id, feed_version DESC)
            SELECT d.route_id, min(n.short_name) AS short_name, min(n.long_name) AS long_name,
                   count(DISTINCT d.service_date) AS days,
                   1 - sum(d.delivered * d.scheduled_trips) / sum(d.scheduled_trips) AS missing,
@@ -428,7 +428,7 @@ def ghost_routes(conn) -> dict | None:
     ).fetchone()["missing"]
 
     def name(r):
-        return f"{r['short_name'] or r['route_id']} {(r['long_name'] or '').title()}".strip()
+        return f"{r['short_name'] or r['route_id']} {r['long_name'] or ''}".strip()
 
     return {
         "id": "ghost-routes",

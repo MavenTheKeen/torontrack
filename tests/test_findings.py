@@ -85,7 +85,7 @@ class FakeConn:
 def test_ghost_routes_ranks_the_share_not_seen():
     day = date(2026, 11, 1)
     routes = [
-        {"route_id": str(n), "short_name": str(n), "long_name": f"ROUTE {n}", "days": 30,
+        {"route_id": str(n), "short_name": str(n), "long_name": f"Route {n}", "days": 30,
          "missing": 0.5 - n / 100, "empty_hours": n, "first": day, "last": date(2026, 11, 30)}
         for n in range(25)
     ]  # fmt: skip
