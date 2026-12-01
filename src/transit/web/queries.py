@@ -941,3 +941,54 @@ def reliability(conn, now: datetime) -> dict:
             "longest_resolved_minutes": resolved[-1] if resolved else None,
         },
     }
+
+
+ELEVATOR_WINDOW = timedelta(days=30)
+
+
+def elevator_history(conn, now: datetime) -> dict:
+    """Hours each station's elevators and escalators were out of service in the last 30
+    days, from TTC's accessibility alerts. Alerts for the same device (the same text) that
+    overlap are merged, and outages are clipped to the window, so a device counts at most
+    30 days. Several devices at one station add up."""
+    start = now - ELEVATOR_WINDOW
+    rows = conn.execute(
+        """SELECT station_key, station_name, device_type, header_text, first_seen_at,
+                  resolved_at, active
+           FROM analytics.ttc_elevator_outages
+           WHERE station_key <> 'unknown' AND coalesce(resolved_at, %(now)s) > %(start)s
+           ORDER BY station_key, header_text, first_seen_at""",
+        {"now": now, "start": start},
+    ).fetchall()
+    devices: dict[tuple, list] = {}
+    names = {}
+    for r in rows:
+        names[r["station_key"]] = r["station_name"]
+        begin = max(r["first_seen_at"], start)
+        end = min(r["resolved_at"] or now, now)
+        if end <= begin:
+            continue
+        spans = devices.setdefault((r["station_key"], r["device_type"], r["header_text"]), [])
+        if spans and begin <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([begin, end])
+    stations: dict[str, dict] = {}
+    for (key, kind, _), spans in devices.items():
+        station = stations.setdefault(
+            key,
+            {"station_key": key, "station_name": names[key], "elevator_hours": 0.0,
+             "escalator_hours": 0.0, "devices": 0},
+        )  # fmt: skip
+        hours = sum((end - begin).total_seconds() for begin, end in spans) / 3600
+        field = "elevator_hours" if kind == "elevator" else "escalator_hours"
+        station[field] += hours
+        station["devices"] += 1
+    ranked = sorted(
+        stations.values(), key=lambda s: (-s["elevator_hours"], -s["escalator_hours"])
+    )
+    for rank, s in enumerate(ranked, 1):
+        s["elevator_hours"] = round(s["elevator_hours"])
+        s["escalator_hours"] = round(s["escalator_hours"])
+        s["elevator_rank"] = rank if s["elevator_hours"] else None
+    return {"days": ELEVATOR_WINDOW.days, "stations": ranked}

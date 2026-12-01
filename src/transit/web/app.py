@@ -544,7 +544,20 @@ def create_app(
             static, state, alerts, statuses = overview(conn, now)
             data = queries.station(conn, static["version"], key, now)
             stops = set(data.pop("stop_ids"))
+            try:
+                history = slow.get("elevators", lambda: queries.elevator_history(conn, now))
+            except psycopg.errors.UndefinedTable:  # Before the first dbt build.
+                conn.rollback()
+                history = {"days": 30, "stations": []}
             return {
+                "elevator_history": next(
+                    (
+                        {"days": history["days"], **s}
+                        for s in history["stations"]
+                        if s["station_key"] == key
+                    ),
+                    None,
+                ),
                 "station": data,
                 "predictions_as_of": queries.freshness(
                     state, "trips_subway", now, queries.PREDICTIONS_STALE
@@ -1232,7 +1245,12 @@ def create_app(
     def reliability():
         def build(conn, now):
             try:
-                return {"available": True, **queries.reliability(conn, now)}
+                history = slow.get("elevators", lambda: queries.elevator_history(conn, now))
+                return {
+                    "available": True,
+                    **queries.reliability(conn, now),
+                    "elevator_history": {**history, "stations": history["stations"][:10]},
+                }
             except psycopg.errors.UndefinedTable:
                 # Reliability tables appear after the first dbt build.
                 return {"available": False}

@@ -399,6 +399,68 @@ def food_age(conn, today: date) -> dict | None:
     }
 
 
+def ghost_routes(conn) -> dict | None:
+    """The bus and streetcar routes with the largest share of scheduled service not seen
+    on the live vehicle feed."""
+    rows = conn.execute(
+        """WITH names AS (
+             SELECT DISTINCT ON (route_id) route_id, short_name, long_name
+             FROM normalized.ttc_routes ORDER BY route_id, feed_version DESC)
+           SELECT d.route_id, min(n.short_name) AS short_name, min(n.long_name) AS long_name,
+                  count(DISTINCT d.service_date) AS days,
+                  1 - sum(d.delivered * d.scheduled_trips) / sum(d.scheduled_trips) AS missing,
+                  sum(d.empty_hours) AS empty_hours,
+                  min(d.service_date) AS first, max(d.service_date) AS last
+           FROM analytics.ttc_surface_delivery_daily d
+           LEFT JOIN names n USING (route_id)
+           WHERE d.stops >= 3
+           GROUP BY 1
+           HAVING count(DISTINCT d.service_date) >= 28 AND sum(d.scheduled_trips) >= 1000
+           ORDER BY 5 DESC"""
+    ).fetchall()
+    if len(rows) < 20:
+        return None
+    top = rows[:10]
+    lead = top[0]
+    overall = conn.execute(
+        """SELECT 1 - sum(delivered * scheduled_trips) / sum(scheduled_trips) AS missing
+           FROM analytics.ttc_surface_delivery_daily WHERE stops >= 3"""
+    ).fetchone()["missing"]
+
+    def name(r):
+        return f"{r['short_name'] or r['route_id']} {(r['long_name'] or '').title()}".strip()
+
+    return {
+        "id": "ghost-routes",
+        "numbers": {"route": lead["route_id"], "missing": round(float(lead["missing"]), 3)},
+        "topic": "Buses",
+        "title": f"The {name(lead)} has the most scheduled service missing from the live feed",
+        "summary": (
+            f"About {_pct(float(lead['missing']))}% of the {name(lead)}'s scheduled trips "
+            f"were not seen on the TTC's live vehicle feed, against "
+            f"{_pct(float(overall))}% across all routes. Missing trips are not proof of "
+            f"cancellation: a bus with its tracker off looks the same."
+        ),
+        "chart": {
+            "kind": "hbars",
+            "x": [name(r) for r in top],
+            "y_label": "Share of scheduled trips not seen (%)",
+            "series": [
+                {"name": "Not seen (%)", "values": [_pct(float(r["missing"])) for r in top]}
+            ],
+        },
+        "method": (
+            "For each route, direction and service day, the share of scheduled vehicles seen "
+            "passing its measurement stops (the upper quartile of its stops, so a stop that "
+            "is often missed does not count against the route), weighted by scheduled trips. "
+            "Routes with at least 28 days and 1,000 scheduled trips; hours overlapping a gap "
+            "in the site's own collection are left out."
+        ),
+        "period": [min(r["first"] for r in rows), max(r["last"] for r in rows)],
+        "sources": ["TTC GTFS schedule", "TTC GTFS-realtime vehicle positions"],
+    }
+
+
 def all_findings(conn, today: date) -> list[dict]:
     found = []
     for build in (
@@ -408,6 +470,7 @@ def all_findings(conn, today: date) -> list[dict]:
         lambda: potholes(conn),
         lambda: beach_rain(conn),
         lambda: food_age(conn, today),
+        lambda: ghost_routes(conn),
     ):
         try:
             result = build()

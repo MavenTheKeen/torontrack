@@ -71,3 +71,28 @@ def test_bikeshare_rain_compares_like_with_like(settings):
     client = TestClient(create_app(Settings(settings.database_url), clock=lambda: NOW))
     body = client.get("/api/findings").json()
     assert [f["id"] for f in body["findings"]] == ["bikeshare-weather"]
+
+
+class FakeConn:
+    def __init__(self, *results):
+        self.results = list(results)
+
+    def execute(self, sql, params=None):
+        rows = self.results.pop(0)
+        return type("R", (), {"fetchall": lambda _: rows, "fetchone": lambda _: rows[0]})()
+
+
+def test_ghost_routes_ranks_the_share_not_seen():
+    day = date(2026, 11, 1)
+    routes = [
+        {"route_id": str(n), "short_name": str(n), "long_name": f"ROUTE {n}", "days": 30,
+         "missing": 0.5 - n / 100, "empty_hours": n, "first": day, "last": date(2026, 11, 30)}
+        for n in range(25)
+    ]  # fmt: skip
+    found = findings.ghost_routes(FakeConn(routes, [{"missing": 0.07}]))
+    assert found["title"].startswith("The 0 Route 0 has")
+    assert found["chart"]["x"][:2] == ["0 Route 0", "1 Route 1"]
+    assert found["chart"]["series"][0]["values"][:2] == [50, 49]
+    assert "7% across all routes" in found["summary"]
+    assert found["period"] == [day, date(2026, 11, 30)]
+    assert findings.ghost_routes(FakeConn(routes[:5], [{"missing": 0.07}])) is None

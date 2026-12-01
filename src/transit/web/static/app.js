@@ -602,6 +602,16 @@ function bikeCard(d) {
   );
 }
 
+function elevatorHistoryText(h) {
+  if (!h) return el("p", { class: "muted small" }, "No elevator or escalator outages here in the last 30 days.");
+  const parts = [];
+  if (h.elevator_hours) parts.push(`elevators ${h.elevator_hours.toLocaleString("en-CA")} h`);
+  if (h.escalator_hours) parts.push(`escalators ${h.escalator_hours.toLocaleString("en-CA")} h`);
+  return el("p", { class: "muted small" },
+    `Out of service in the last ${h.days} days: ${parts.join(", ") || "under an hour"}, across ${plural(h.devices, "device", "devices")}.`,
+    h.elevator_rank ? ` Ranks ${ordinal(h.elevator_rank)} for elevator downtime in the network.` : "");
+}
+
 async function renderStation(key) {
   const data = await api(`/api/stations/${encodeURIComponent(key)}`);
   const station = data.station;
@@ -614,6 +624,7 @@ async function renderStation(key) {
     el("div", { class: "grid" }, station.directions.map(arrivalsCard)),
     el("h2", {}, "Alerts at this station"),
     data.alerts.length ? data.alerts.map(alertCard) : el("p", { class: "muted" }, "No alerts for this station, including elevators and escalators."),
+    elevatorHistoryText(data.elevator_history),
     el("h2", { class: "with-link" }, "Nearest Bike Share", el("a", { href: `#/map/${station.key}`, class: "small" }, "View on map")),
     staleNotice(bikes, "Bike Share availability"),
     bikes.docks.length ? el("ul", { class: "grid bare" }, bikes.docks.map(bikeCard)) : el("p", { class: "muted" }, "No Bike Share data yet."),
@@ -891,6 +902,16 @@ async function renderReliability() {
             : null,
           el("p", { class: "muted small" }, "≥ means the outage was already in progress when collection started."),
         )
+      : null,
+    data.elevator_history && data.elevator_history.stations.length
+      ? [
+          el("h3", {}, `Most time out of service, last ${data.elevator_history.days} days`),
+          el("p", { class: "muted small" }, "Hours each station's elevators were out, then escalators, from TTC alerts. Overlapping alerts for one device count once; several devices add up."),
+          el("ol", { class: "gaps" }, data.elevator_history.stations.map((s) =>
+            el("li", {}, el("strong", { class: "mins" }, `${s.elevator_hours.toLocaleString("en-CA")} h`),
+              el("span", {}, el("a", { href: `#/station/${s.station_key}` }, s.station_name),
+                el("span", { class: "detail muted small" }, s.escalator_hours ? `escalators ${s.escalator_hours.toLocaleString("en-CA")} h` : ""))))),
+        ]
       : null,
     downloadSection(sets),
   ];
@@ -1360,6 +1381,12 @@ let activeMap = null; // { map, timers, watch, data, trains, ... } while the map
 
 function fill(node, ...children) {
   node.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+}
+
+function ordinal(n) {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
+  return `${n}${suffix}`;
 }
 
 function plural(n, one, many) {
