@@ -1993,11 +1993,34 @@ async function addLaneLayers(view) {
     "line-width": ["interpolate", ["linear"], ["get", "share"], 0, 1.5, 1, 7],
   } }, "docks");
   applyLayerToggles(map);
-  try {
-    const response = await fetch("/map-data/bike-lanes.geojson");
-    if (response.ok && activeMap === view) map.getSource("lanes").setData(await response.json());
-  } catch {
-    /* No bike lane layer built yet; everything else works. */
+}
+
+// Bike lanes (~300 KB) and the live vehicles with their route patterns (~420 KB) load the
+// first time their layer is shown, so the food, city and weather maps never fetch them.
+function loadShownLayers(view) {
+  if (!view || activeMap !== view || !view.ready) return;
+  const transit = mapState.kind === "transit";
+  if (transit && mapState.layers.lanes && !view.lanesLoaded) {
+    view.lanesLoaded = true;
+    fetch("/map-data/bike-lanes.geojson")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => { if (data && activeMap === view) view.map.getSource("lanes").setData(data); })
+      .catch(() => { view.lanesLoaded = false; });
+  }
+  if (transit && mapState.layers.buses && !view.vehiclesLoaded) {
+    view.vehiclesLoaded = true;
+    api("/api/vehicles").then((vehicles) => {
+      if (activeMap !== view) return;
+      view.vehicles = vehicleRecords(vehicles);
+      newPositions(view);
+    }).catch(() => fill(view.status, el("span", { class: "warn" }, "Buses and streetcars are unavailable right now")));
+    // Route patterns let vehicles move along their routes; until they load, vehicles
+    // stay at their last reported positions.
+    api("/api/patterns").then((data) => {
+      if (activeMap !== view) return;
+      view.patterns = new Map(Object.entries(data.patterns).map(([id, points]) => [Number(id), preparePattern(points)]));
+      moveVehicles(view);
+    }).catch(() => { /* Vehicles stay at their reported positions. */ });
   }
 }
 
@@ -3857,6 +3880,7 @@ function applyLayerToggles(map) {
   show(["road-work-line", "road-closure-line", "road-closure-point", "road-icons", "road-icons-point"], layers.roads);
   show(["lanes", "lanes-trail"], layers.lanes);
   show(["events"], layers.events);
+  if (activeMap && activeMap.map === map) loadShownLayers(activeMap);
 }
 
 
@@ -4225,9 +4249,9 @@ function coordsOf(data) {
 async function refreshTrains(view) {
   if (document.visibilityState !== "visible") return;
   try {
-    const [trains, vehicles] = await Promise.all([api("/api/trains"), api("/api/vehicles")]);
+    const [trains, vehicles] = await Promise.all([api("/api/trains"), view.vehiclesLoaded ? api("/api/vehicles") : null]);
     view.trains = trains;
-    view.vehicles = vehicleRecords(vehicles);
+    if (vehicles) view.vehicles = vehicleRecords(vehicles);
     newPositions(view);
     refreshRegional(view);
     if (view.selected && view.selected.kind === "stop") loadStopSheet(view, view.selected.id);
@@ -4845,21 +4869,14 @@ async function renderMap(focusKey) {
       moveVehicles(view);
       animateVehicles(view);
       // The stop list is ~190 KB compressed, so it loads after the map is on screen.
-      Promise.all([api("/api/surface"), api("/api/vehicles")]).then(([surface, vehicles]) => {
+      api("/api/surface").then((surface) => {
         if (activeMap !== view) return;
         view.surfaceRoutes = new Map(surface.routes.map((r) => [r.route_id, r]));
         view.surfaceStops = new Map(surface.stops.map((s) => [s[0], s]));
         map.getSource("bus-stops").setData(stopFeatures(surface));
-        view.vehicles = vehicleRecords(vehicles);
-        newPositions(view);
-        // Route patterns let vehicles move along their routes; until they load, vehicles
-        // stay at their last reported positions.
-        api("/api/patterns").then((data) => {
-          if (activeMap !== view) return;
-          view.patterns = new Map(Object.entries(data.patterns).map(([id, points]) => [Number(id), preparePattern(points)]));
-          moveVehicles(view);
-        }).catch(() => { /* Vehicles stay at their reported positions. */ });
       }).catch(() => fill(status, el("span", { class: "warn" }, "Buses and streetcars are unavailable right now")));
+      view.ready = true;
+      loadShownLayers(view);
       fill(status, [el("span", { class: "live-dot", "aria-hidden": "true" }), `Live · ${timeFmt.format(new Date())}`]);
       for (const layer of ["stations", "docks", "dock-icon", "trains", "vehicles", "vehicle-icon", "bus-stops", "regional-trains", "regional-stations", "road-work-line", "road-closure-line", "road-closure-point", "road-icons", "road-icons-point", "lanes", "lanes-trail", "events", "eats", "eats-notable", "eats-cluster", "food-other", "rec", "beaches", "patios", "agenda", "aqhi-dot", "outages", "entrances", "parking", "parking-entrances", "bike-parking"]) {
         map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
