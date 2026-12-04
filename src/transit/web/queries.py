@@ -163,8 +163,9 @@ def _clock_time(day, seconds_after_midnight: int) -> datetime:
 
 
 def last_trains(conn, version: str, day) -> dict[str, list[dict]]:
-    """The timetable's last train in each direction from each subway and light rail
-    station on a service day, for getting home from an evening event. A trip's final stop
+    """The timetable's first and last train in each direction from each subway and light
+    rail station on a service day: for station pages, and for getting home from an evening
+    event. A trip's final stop
     is left out, since a train ending there takes no one further. The last train may
     still end before the end of the line."""
     weekday = day.strftime("%A").lower()
@@ -180,7 +181,8 @@ def last_trains(conn, version: str, day) -> dict[str, list[dict]]:
               JOIN normalized.ttc_trips t USING (feed_version, trip_id)
               WHERE ls.feed_version = %(v)s
                 AND t.service_id IN (SELECT service_id FROM services))
-            SELECT station_key, route_id, towards, max(departure_seconds) AS last
+            SELECT station_key, route_id, towards, min(departure_seconds) AS first,
+                   max(departure_seconds) AS last
             FROM calls WHERE stop_sequence < final_sequence
             GROUP BY 1, 2, 3 ORDER BY 1, 2, 3""",
         {"v": version, "d": day},
@@ -188,7 +190,12 @@ def last_trains(conn, version: str, day) -> dict[str, list[dict]]:
     stations: dict[str, list[dict]] = {}
     for r in rows:
         stations.setdefault(r["station_key"], []).append(
-            {"line": r["route_id"], "towards": r["towards"], "last": _clock_time(day, r["last"])}
+            {
+                "line": r["route_id"],
+                "towards": r["towards"],
+                "first": _clock_time(day, r["first"]),
+                "last": _clock_time(day, r["last"]),
+            }
         )
     return stations
 

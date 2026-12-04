@@ -491,7 +491,8 @@ async function renderHome() {
     stationSearch(lineData.stations),
     el("h2", {}, "Active alerts"),
     activeAlerts(alertData.active, lineData.lines),
-    el("h2", {}, "Planned closures and notices"),
+    el("h2", { class: "with-link" }, "Planned closures and notices",
+      el("a", { class: "small", href: `webcal://${location.host}/calendar/closures.ics` }, "Add to calendar")),
     alertData.upcoming.length
       ? [
           alertData.upcoming.slice(0, NOTICES_SHOWN).map(alertCard),

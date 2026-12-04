@@ -55,6 +55,7 @@ from transit.web import (
     agencies,
     agenda,
     bikes,
+    closures,
     ontime,
     pipeline,
     planner,
@@ -552,6 +553,11 @@ def create_app(
             static, state, alerts, statuses = overview(conn, now)
             data = queries.station(conn, static["version"], key, now)
             stops = set(data.pop("stop_ids"))
+            day = queries.service_date(now)
+            span = slow.get(
+                f"span:{static['version']}:{day}",
+                lambda: queries.last_trains(conn, static["version"], day),
+            )
             try:
                 history = slow.get("elevators", lambda: queries.elevator_history(conn, now))
             except psycopg.errors.UndefinedTable:  # Before the first dbt build.
@@ -567,6 +573,8 @@ def create_app(
                     None,
                 ),
                 "station": data,
+                # First and last train each way today, by the timetable.
+                "service_span": span.get(key, []),
                 "predictions_as_of": queries.freshness(
                     state, "trips_subway", now, queries.PREDICTIONS_STALE
                 ),
@@ -1436,6 +1444,24 @@ def create_app(
 
     # Crawlers may index the page but not call the API or fetch the street map's tiles,
     # which would only spend the rate limit.
+    @app.api_route("/calendar/closures.ics", methods=["GET", "HEAD"])
+    def closures_calendar(request: Request):
+        """Planned subway and light rail closures, for subscribing in a calendar app
+        (transit.web.closures). Calendar apps poll it every few hours."""
+        site = str(request.base_url).rstrip("/")
+        text = slow.get(
+            "closures-ics",
+            lambda: with_conn(
+                lambda conn: closures.ics(closures.planned(conn, clock()), clock(), site)
+            ),
+            background=True,
+        )
+        return Response(
+            text,
+            media_type="text/calendar; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=900"},
+        )
+
     @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
     def robots():
         return PlainTextResponse(ROBOTS, headers={"Cache-Control": "public, max-age=86400"})

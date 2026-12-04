@@ -150,6 +150,20 @@ function elevatorHistoryText(h) {
     h.elevator_rank ? ` Ranks ${ordinal(h.elevator_rank)} for elevator downtime in the network.` : "");
 }
 
+// First and last train each way today, from the timetable (queries.last_trains).
+function serviceSpan(span) {
+  if (!span || !span.length) return null;
+  return el("details", { class: "card span", "data-key": "span" },
+    el("summary", {}, `First and last trains today`),
+    el("div", { class: "table-scroll" }, el("table", { class: "hours" },
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Towards"), el("th", { scope: "col" }, "First"), el("th", { scope: "col" }, "Last"))),
+      el("tbody", {}, span.map((t) => el("tr", {},
+        el("th", { scope: "row" }, badge(t.line, { link: false, small: true }), ` ${t.towards}`),
+        el("td", {}, timeFmt.format(new Date(t.first))),
+        el("td", {}, timeFmt.format(new Date(t.last)))))))),
+    el("p", { class: "muted small" }, "From the TTC timetable. The last train may end before the end of the line."));
+}
+
 async function renderStation(key) {
   const data = await api(`/api/stations/${encodeURIComponent(key)}`);
   const station = data.station;
@@ -160,6 +174,7 @@ async function renderStation(key) {
     staleNotice(data.predictions_as_of, "Train predictions"),
     el("h2", {}, "Next trains"),
     el("div", { class: "grid" }, station.directions.map(arrivalsCard)),
+    serviceSpan(data.service_span),
     el("h2", {}, "Alerts at this station"),
     data.alerts.length ? data.alerts.map(alertCard) : el("p", { class: "muted" }, "No alerts for this station, including elevators and escalators."),
     elevatorHistoryText(data.elevator_history),

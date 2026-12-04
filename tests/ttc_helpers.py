@@ -186,6 +186,8 @@ def alert_feed(timestamp: datetime, alerts: list[dict]) -> bytes:
         alert.effect = gtfs_realtime_pb2.Alert.Effect.Value(a.get("effect", "UNKNOWN_EFFECT"))
         period = alert.active_period.add()
         period.start = int(a.get("start", T0).timestamp())
+        if "end" in a:
+            period.end = int(a["end"].timestamp())
         for stop_id in a.get("stops", []):
             alert.informed_entity.add().stop_id = stop_id
         for route_id in a.get("routes", []):

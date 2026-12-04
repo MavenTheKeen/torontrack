@@ -163,6 +163,9 @@ def test_last_trains_come_from_the_timetable_for_a_day_of_the_events_page(client
     day = T0.astimezone(TORONTO).date()
     body = client.get(f"/api/last-trains?day={day}").json()
     last = [t for t in body["stations"]["humber-college"] if t["line"] == "6"]
-    assert last and all(t["towards"] and t["last"].startswith(str(day)) for t in last)
+    assert last and all(t["towards"] and t["first"] <= t["last"] for t in last)
+    assert all(t["last"].startswith(str(day)) for t in last)
+    span = client.get("/api/stations/humber-college").json()["service_span"]
+    assert {t["line"] for t in span} == {"6"}
     assert client.get(f"/api/last-trains?day={day + timedelta(days=30)}").status_code == 422
     assert client.get("/api/last-trains?day=soon").status_code == 422

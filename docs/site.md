@@ -39,7 +39,7 @@ entirely when the device asks for reduced motion.
 | `/api/alerts` | Active service alerts, upcoming planned closures and advance notices, and active elevator/escalator outages. |
 | `/api/lines` | Lines with colours, directions and status, plus every station for search. |
 | `/api/lines/{id}` | Stations in order, estimated train positions, gaps between consecutive trains, and the scheduled headway now. |
-| `/api/stations/{key}` | Next arrivals per platform, alerts naming the station's platforms, line status, and the nearest Bike Share docks. |
+| `/api/stations/{key}` | Next arrivals per platform, alerts naming the station's platforms, line status, and the nearest Bike Share docks.; also today's first and last train each way (`service_span`). |
 | `/api/map` | Each line's path through its stations, station coordinates with any elevator or escalator outages (matched through the station's platforms; see [trip planner](planner.md#step-free-trips)), each station's entrances and nearby bike parking ([street map](map.md#station-entrances-parking-and-bike-parking)), and every Bike Share dock from the latest collection with bikes, open docks and capacity. |
 | `/api/surface` | Every bus and streetcar route and stop with the routes serving each stop; changes only with a new schedule. |
 | `/api/vehicles` | Every bus and streetcar in service: route, mode, position, heading, destination when matched to its route, and occupancy. |
@@ -60,6 +60,7 @@ entirely when the device asks for reduced motion.
 | `/api/street?at=lat,lon` | My street: next collections, road work within 500 m, and the ward's most common 311 requests ([wards and 311](neighbourhood.md)). |
 | `/api/waste?at=lat,lon` | The curbside collection calendar at a point and its next four collections ([curbside collection](waste.md)). |
 | `/api/agenda` | The Events page: city events and Ticketmaster concerts, games and shows for the next 14 days, each with its category, major-venue flag and nearest station; see [events](events.md#the-events-page). |
+| `/api/last-trains?day=` | First and last train each way from every subway and light rail station on a day of the next 14, from the TTC timetable. A trip's final stop is not counted. |
 | `/api/roads` | Construction zones and road closures in effect today, with geometry, hours and impact; see [road restrictions](roads.md). |
 | `/api/regional`, `/api/regional/trains`, `/api/regional/stations/{id}` | Regional train lines, live positions and delays, departures and alerts, for this site only; see [regional trains](regional.md). |
 | `/api/trains` | Every line's estimated train positions for the map: each train's position is a fractional index into the line's station list, as on the line diagrams. |
@@ -74,6 +75,7 @@ entirely when the device asks for reduced motion.
 | `/api/plan` | Trip plans between two points by TTC, regional train and bus, Bike Share and walking, from published timetables, using only the chosen modes. `503` while the optional planner is not running. See [trip planner](planner.md). |
 | `/api/places` | Addresses, named places and intersections matching typed text, for the planner's From and To and the map search; self-hosted from OpenStreetMap. See [trip planner](planner.md#typing-a-start-or-end). |
 | `/api/plan/status` | Whether the trip planner is running, and the area it covers. |
+| `/calendar/closures.ics` | Planned subway and light rail closures as a calendar to subscribe to: alerts with no or reduced service published at least an hour ahead or called planned, kept for 30 days after they end (`transit.web.closures`). |
 | `/health` | `ok`, `degraded` (predictions older than 2 minutes), `no_data` (no schedule loaded), or HTTP 503 if PostgreSQL is unreachable. |
 
 Every response includes `generated_at` and the attribution. Freshness objects
