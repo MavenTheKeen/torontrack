@@ -1,0 +1,63 @@
+name: Uptime
+# Checks the live site from outside the server every 15 minutes. The alerts process runs on
+# the server, so it cannot report the server, its network or the proxy being down. A
+# failure opens one issue labelled "uptime" (GitHub notifies the repository's watchers);
+# the next successful check closes it. See docs/deploy.md, "Outside check".
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SITE: https://torontrack.skynetlab.duckdns.org
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check /health, three tries a minute apart
+        id: health
+        run: |
+          for attempt in 1 2 3; do
+            body=$(curl -sS --max-time 20 -w '\n%{http_code}' "$SITE/health" 2>&1) || true
+            code=$(printf '%s' "$body" | tail -n 1)
+            status=$(printf '%s' "$body" | head -n 1 | sed -n 's/.*"status":"\([a-z_]*\)".*/\1/p')
+            # degraded is a data problem the server's own alerts report; no_data or no
+            # answer means the site is not serving.
+            if [ "$code" = 200 ] && { [ "$status" = ok ] || [ "$status" = degraded ]; }; then
+              echo "up: $status"
+              echo "up=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "attempt $attempt: HTTP $code, status ${status:-none}"
+            [ "$attempt" = 3 ] || sleep 60
+          done
+          echo "up=false" >> "$GITHUB_OUTPUT"
+          echo "reason=HTTP $code, status ${status:-none}" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue when down
+        if: steps.health.outputs.up == 'false'
+        run: |
+          open=$(gh issue list --label uptime --state open --json number -q '.[0].number')
+          gh label create uptime --color B60205 --description "Site down by the outside check" 2>/dev/null || true
+          if [ -z "$open" ]; then
+            gh issue create --label uptime --title "Site down: $SITE" \
+              --body "The outside check could not reach $SITE/health three times: ${{ steps.health.outputs.reason }}. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+          exit 1
+
+      - name: Close the issue when back up
+        if: steps.health.outputs.up == 'true'
+        run: |
+          for n in $(gh issue list --label uptime --state open --json number -q '.[].number'); do
+            gh issue close "$n" --comment "Back up: $SITE/health answered at $(date -u +%H:%MZ)."
+          done

@@ -203,7 +203,12 @@ docker builder prune -af
 docker image prune -f
 ```
 
-## Not covered yet
+## Outside check
 
-- Alerting beyond container health checks; an external uptime check on `/health` is
-  the simplest addition.
+The alerts process runs on the server, so it cannot report the server, its network or the
+proxy in front of it being down. `.github/workflows/uptime.yml` checks `/health` from
+GitHub every 15 minutes (GitHub may run scheduled workflows a few minutes late). Three
+failed tries a minute apart, or a `no_data` status, open one issue labelled `uptime`, and
+GitHub notifies the repository's watchers; the next good check closes it. `degraded` is
+left to the server's own alerts. GitHub pauses scheduled workflows in a repository with
+no activity for 60 days; re-enable it from the Actions tab if that happens.
