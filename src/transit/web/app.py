@@ -15,7 +15,7 @@ import re
 import threading
 import time
 from collections import OrderedDict, deque
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
 
@@ -1021,6 +1021,25 @@ def create_app(
             )
 
         return cached("agenda", build, AGENDA_ATTRIBUTION)
+
+    @app.get("/api/last-trains")
+    def last_trains(day: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """The last train each way from each station on a day of the Events page, by the
+        timetable (queries.last_trains); it changes only with the schedule."""
+        try:
+            wanted = date.fromisoformat(day)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="day must be a date") from None
+        if wanted not in agenda.window(clock()):
+            raise HTTPException(status_code=422, detail="day must be in the next 14 days")
+        return cached(
+            f"last-trains:{day}",
+            lambda conn, now: {
+                "day": day,
+                "stations": queries.last_trains(conn, queries.feed_version(conn), wanted),
+            },
+            store=slow,
+        )
 
     @app.get("/api/roads")
     def road_restrictions():

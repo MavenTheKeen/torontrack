@@ -162,6 +162,37 @@ def _clock_time(day, seconds_after_midnight: int) -> datetime:
     return midnight + timedelta(seconds=seconds_after_midnight)
 
 
+def last_trains(conn, version: str, day) -> dict[str, list[dict]]:
+    """The timetable's last train in each direction from each subway and light rail
+    station on a service day, for getting home from an evening event. A trip's final stop
+    is left out, since a train ending there takes no one further. The last train may
+    still end before the end of the line."""
+    weekday = day.strftime("%A").lower()
+    rows = conn.execute(
+        f"""WITH services AS ({SERVICES_SQL.format(weekday=weekday)}),
+            calls AS (
+              SELECT s.station_key, ls.route_id, ls.towards, st.departure_seconds,
+                     st.stop_sequence,
+                     max(st.stop_sequence) OVER (PARTITION BY st.trip_id) AS final_sequence
+              FROM normalized.ttc_line_stops ls
+              JOIN normalized.ttc_stops s USING (feed_version, stop_id)
+              JOIN normalized.ttc_stop_times st USING (feed_version, stop_id)
+              JOIN normalized.ttc_trips t USING (feed_version, trip_id)
+              WHERE ls.feed_version = %(v)s
+                AND t.service_id IN (SELECT service_id FROM services))
+            SELECT station_key, route_id, towards, max(departure_seconds) AS last
+            FROM calls WHERE stop_sequence < final_sequence
+            GROUP BY 1, 2, 3 ORDER BY 1, 2, 3""",
+        {"v": version, "d": day},
+    ).fetchall()
+    stations: dict[str, list[dict]] = {}
+    for r in rows:
+        stations.setdefault(r["station_key"], []).append(
+            {"line": r["route_id"], "towards": r["towards"], "last": _clock_time(day, r["last"])}
+        )
+    return stations
+
+
 def scheduled_predictions(conn, version: str, route_id: str, now: datetime) -> list[dict]:
     """For a line without realtime data: each trip running now, as a train with its
     remaining scheduled arrivals, in the shape of ttc_current_predictions."""

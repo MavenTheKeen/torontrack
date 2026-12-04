@@ -92,19 +92,30 @@ strip of the days (dots for how busy each is, an amber dot for a major-venue eve
 the chosen day in time order. `#/events/2026-10-17` opens a given day.
 
 - **Categories:** concerts, sports, arts and theatre, and festivals and community, from
-  the city's categories or Ticketmaster's segment and genre; filters show one category or
-  only free events.
+  the city's categories or Ticketmaster's segment and genre; filters show one category,
+  only free events, only evening events (starting at 5 p.m. or later), or events within
+  3 km of the visitor. **Near me** asks the browser for a location when pressed, sorts the
+  day by distance, and keeps the location on the device.
 - **Major venues:** Scotiabank Arena, Rogers Centre, BMO Field, Budweiser Stage and
   Coca-Cola Coliseum. Their events are highlighted with a note that the nearest station
   will be busy before the start and when the event ends.
 - **Ongoing events:** an event on 5 or more days of the window (exhibits, markets,
   museum programs, nightly attractions; for Ticketmaster, one name at one venue) is folded
   into an "ongoing" list under each day, so the timeline shows what happens at a time.
+  An event listed on several days says how long it runs ("Runs until at least Dec 17"
+  when it continues past the window, "On 3 days, until Sat, Dec 12" otherwise).
 - **All-day events:** the city lists them at midnight; they show as "All day", first.
 - **Getting there:** each event names the nearest subway station, or a regional station
   if that is more than 3 minutes' walk closer, with the walk at 80 m a minute in a
   straight line (none beyond 20 minutes). **Get there** opens the map's trip planner with
   the venue as the destination.
+- **Getting home:** an evening or major-venue event at a subway station lists the last
+  train in each direction from that station that day, from the TTC timetable
+  (`/api/last-trains?day=`, `queries.last_trains`; a trip's final stop is not counted,
+  and the last train may end before the end of the line). For today's events, a line at
+  that station that is not running normally is tagged with its current status.
+- **Add to calendar:** downloads an `.ics` file made in the browser; nothing is sent. A
+  timed event gets a two-hour placeholder end, since listings give only a start.
 
 ## On the map
 

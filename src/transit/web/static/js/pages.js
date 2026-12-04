@@ -288,8 +288,88 @@ function restoreState(state) {
 // What's on over the next 14 days (/api/agenda): a strip of days, then the chosen day's
 // events in time order. Arena and stadium events are highlighted with the station they
 // fill; exhibits and markets running most days are folded into "ongoing".
-const EVENT_FILTERS = [["all", "All"], ["concerts", "Concerts"], ["sports", "Sports"], ["arts", "Arts & theatre"], ["community", "Festivals & community"], ["free", "Free"]];
-const eventsState = { filter: "all" };
+const EVENT_FILTERS = [["all", "All"], ["evening", "Evening"], ["near", "Near me"], ["free", "Free"], ["concerts", "Concerts"], ["sports", "Sports"], ["arts", "Arts & theatre"], ["community", "Festivals & community"]];
+// near: the visitor's [lon, lat], asked for only when they press Near me, never stored.
+const eventsState = { filter: "all", near: null, nearError: null };
+const EVENT_NEAR_M = 3000;
+const eventHourFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "numeric", hourCycle: "h23" });
+const agendaDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+
+// Starts at 5 p.m. or later: when the last train home matters.
+function isEvening(e) {
+  return !e.ongoing && !e.all_day && !e.time_tbd && Boolean(e.starts_at) && Number(eventHourFmt.format(new Date(e.starts_at))) >= 17;
+}
+
+function eventShortDay(d) {
+  return agendaDayFmt.format(new Date(`${d}T12:00:00Z`));
+}
+
+// The same event on several days has one id per day: city:<event>:<start>.
+function eventSeries(e) {
+  return e.id.replace(/:[^:]*$/, "");
+}
+
+function eventRuns(e, ctx) {
+  const dates = ctx.runs.get(eventSeries(e));
+  if (!dates || dates.length < 2) return null;
+  const last = dates[dates.length - 1];
+  const until = last === ctx.days[ctx.days.length - 1] ? `until at least ${eventShortDay(last)}` : `until ${eventShortDay(last)}`;
+  if (e.ongoing) return `Runs ${until}`;
+  return dates.length === ctx.days.length ? `Every day ${until}` : `On ${dates.length} days, ${until}`;
+}
+
+// The last train each way from the event's station, for evening and major-venue events.
+function eventHome(e, ctx) {
+  const s = e.station;
+  if (!ctx.home || !s || s.kind !== "subway" || !s.key || !(isEvening(e) || (e.major && !e.ongoing))) return null;
+  const trains = ctx.home[s.key];
+  if (!trains || !trains.length) return null;
+  const byLine = new Map();
+  for (const t of trains) byLine.set(t.line, [...(byLine.get(t.line) || []), `${t.towards} ${timeFmt.format(new Date(t.last))}`]);
+  return `Last trains from ${s.name}: ${[...byLine].map(([line, list]) => `Line ${line} to ${list.join(", to ")}`).join("; ")}.`;
+}
+
+// Today only: a line serving the event's station that is not running normally now.
+function eventLineTrouble(e, ctx) {
+  if (!ctx.lineStatus || !e.station || e.station.kind !== "subway" || e.ongoing) return [];
+  return (e.station.lines || [])
+    .map((line) => [line, ctx.lineStatus.get(line)])
+    .filter(([, status]) => status && status.status !== "normal")
+    .map(([line, status]) => el("span", { class: "tag warn" }, `Line ${line}: ${status.label}`));
+}
+
+function icsText(e) {
+  const esc = (s) => String(s).replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
+  const stamp = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Torontrack//Events//EN", "BEGIN:VEVENT",
+    `UID:${e.id.replace(/[^\w.-]/g, "-")}@torontrack`, `DTSTAMP:${stamp(new Date())}`];
+  if (e.all_day || e.time_tbd || !e.starts_at) {
+    const next = new Date(`${e.date}T12:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    out.push(`DTSTART;VALUE=DATE:${e.date.replaceAll("-", "")}`, `DTEND;VALUE=DATE:${next.toISOString().slice(0, 10).replaceAll("-", "")}`);
+  } else {
+    // Listings give a start only; two hours is a placeholder end the visitor can change.
+    const start = new Date(e.starts_at);
+    out.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(new Date(start.getTime() + 2 * 3600000))}`);
+  }
+  out.push(`SUMMARY:${esc(e.name)}`);
+  const where = [e.venue, e.address].filter(Boolean).join(", ");
+  if (where) out.push(`LOCATION:${esc(where)}`);
+  if (e.url) out.push(`URL:${e.url}`);
+  out.push("END:VEVENT", "END:VCALENDAR");
+  return `${out.join("\r\n")}\r\n`;
+}
+
+// Made in the browser: nothing is sent anywhere.
+function downloadIcs(e) {
+  const url = URL.createObjectURL(new Blob([icsText(e)], { type: "text/calendar" }));
+  const name = e.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "event";
+  const link = el("a", { href: url, download: `${name}.ics`, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 const dayLongFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
 const dayShortFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "short" });
 const dayDateFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", month: "long", day: "numeric" });
@@ -311,7 +391,11 @@ function eventTime(e) {
   return e.time_tbd || !e.starts_at ? "Time TBA" : timeFmt.format(new Date(e.starts_at));
 }
 
-function agendaItem(e, categories) {
+function agendaItem(e, ctx) {
+  const { categories } = ctx;
+  const runs = eventRuns(e, ctx);
+  const home = eventHome(e, ctx);
+  const away = ctx.near && e.lat != null ? metres(ctx.near, [e.lon, e.lat]) : null;
   const crowd = e.major && e.station
     ? `Expect crowds at ${e.station.name} ${e.time_tbd ? "around the event" : `before ${eventTime(e)}`} and when it ends.`
     : null;
@@ -330,14 +414,18 @@ function agendaItem(e, categories) {
         e.major ? el("span", { class: "tag major" }, "Major venue") : null,
         e.free ? el("span", { class: "tag free" }, "Free") : null,
         e.status ? el("span", { class: "tag warn" }, e.status === "postponed" ? "Postponed" : "Rescheduled") : null,
+        eventLineTrouble(e, ctx),
       ),
-      el("p", { class: "muted small" }, [e.venue, stationText(e.station)].filter(Boolean).join(" · ")),
+      el("p", { class: "muted small" }, [away != null ? `${(away / 1000).toFixed(1)} km away` : null, e.venue, stationText(e.station)].filter(Boolean).join(" · ")),
+      runs ? el("p", { class: "muted small" }, runs) : null,
       crowd ? el("p", { class: "agenda-crowd small" }, crowd) : null,
+      home ? el("p", { class: "agenda-home small" }, home) : null,
       el(
         "p",
         { class: "agenda-actions" },
         el("button", { type: "button", class: "button small", "data-event-go": e.id }, iconSvg("directions", { size: 16 }), "Get there"),
         e.url ? el("a", { class: "linkish small", href: e.url, target: "_blank", rel: "noopener" }, e.source === "ticketmaster" ? "Tickets" : "Website") : null,
+        el("button", { type: "button", class: "linkish small", "data-event-ics": e.id }, "Add to calendar"),
       ),
     ),
   );
@@ -465,8 +553,28 @@ async function renderEvents(dayParam) {
   const data = await api("/api/agenda");
   const { days, categories } = data;
   const day = days.includes(dayParam) ? dayParam : days[0];
-  const f = eventsState.filter;
-  const shown = data.events.filter((e) => f === "all" || (f === "free" ? e.free === true : e.category === f));
+  const f = eventsState.filter === "near" && !eventsState.near ? "all" : eventsState.filter;
+  const near = f === "near" ? eventsState.near : null;
+  const [home, lineData] = await Promise.all([
+    api(`/api/last-trains?day=${day}`).catch(() => null),
+    day === days[0] ? api("/api/lines").catch(() => null) : null,
+  ]);
+  const runs = new Map();
+  for (const e of data.events) runs.set(eventSeries(e), [...(runs.get(eventSeries(e)) || []), e.date]);
+  for (const [key, dates] of runs) runs.set(key, [...new Set(dates)].sort());
+  const ctx = {
+    categories, runs, days, near,
+    home: home ? home.stations : null,
+    lineStatus: lineData ? new Map(lineData.lines.map((l) => [l.id, l.status])) : null,
+  };
+  const keep = (e) => {
+    if (f === "all") return true;
+    if (f === "free") return e.free === true;
+    if (f === "evening") return isEvening(e);
+    if (f === "near") return e.lat != null && metres(near, [e.lon, e.lat]) <= EVENT_NEAR_M;
+    return e.category === f;
+  };
+  const shown = data.events.filter(keep);
   const counts = new Map(days.map((d) => [d, { all: 0, major: 0 }]));
   for (const e of shown) {
     const c = counts.get(e.date);
@@ -476,6 +584,7 @@ async function renderEvents(dayParam) {
   }
   const onDay = shown.filter((e) => e.date === day);
   const timed = onDay.filter((e) => !e.ongoing);
+  if (near) timed.sort((a, b) => metres(near, [a.lon, a.lat]) - metres(near, [b.lon, b.lat]));
   const ongoing = onDay.filter((e) => e.ongoing);
   const majorCount = timed.filter((e) => e.major).length;
   const page = el(
@@ -488,6 +597,8 @@ async function renderEvents(dayParam) {
       { class: "event-filters", role: "group", "aria-label": "Show" },
       EVENT_FILTERS.map(([key, label]) => el("button", { type: "button", class: "chip small", "aria-pressed": String(f === key), "data-event-filter": key }, label)),
     ),
+    eventsState.nearError ? el("p", { class: "muted small", role: "status" }, eventsState.nearError) : null,
+    near ? el("p", { class: "muted small" }, `Within ${EVENT_NEAR_M / 1000} km of you, nearest first. Your location stays on this device.`) : null,
     el(
       "nav",
       { class: "day-strip", "aria-label": "Days" },
@@ -508,14 +619,14 @@ async function renderEvents(dayParam) {
     el("h2", { class: "agenda-day" }, dayName(day, days).long),
     majorCount ? el("p", { class: "muted small" }, `${plural(majorCount, "event", "events")} at a major venue: stations nearby will be busy.`) : null,
     timed.length
-      ? el("ol", { class: "agenda" }, timed.map((e) => agendaItem(e, categories)))
+      ? el("ol", { class: "agenda" }, timed.map((e) => agendaItem(e, ctx)))
       : el("p", { class: "muted" }, f === "all" ? "Nothing listed for this day yet." : "Nothing of this kind listed for this day."),
     ongoing.length
       ? el(
           "details",
           { class: "card ongoing", "data-key": "ongoing" },
           el("summary", {}, plural(ongoing.length, "ongoing exhibit, market or program", "ongoing exhibits, markets and programs")),
-          el("ol", { class: "agenda" }, ongoing.map((e) => agendaItem(e, categories))),
+          el("ol", { class: "agenda" }, ongoing.map((e) => agendaItem(e, ctx))),
         )
       : null,
     el(
@@ -523,12 +634,40 @@ async function renderEvents(dayParam) {
       { class: "muted small" },
       "Festivals and community events: City of Toronto festivals and events calendar, under the Open Government Licence – Toronto.",
       data.sources.ticketmaster ? " Concerts, games and shows: Ticketmaster; tickets are sold on Ticketmaster." : "",
-      " Walking times are straight-line estimates.",
+      " Walking times are straight-line estimates. Last trains are from the TTC timetable.",
     ),
   );
   page.addEventListener("click", (event) => {
+    const ics = event.target.closest("[data-event-ics]");
+    if (ics) {
+      const e = data.events.find((x) => x.id === ics.dataset.eventIcs);
+      if (e) downloadIcs(e);
+      return;
+    }
     const filter = event.target.closest("[data-event-filter]");
+    if (filter && filter.dataset.eventFilter === "near" && !eventsState.near) {
+      eventsState.nearError = null;
+      if (!navigator.geolocation) {
+        eventsState.nearError = "This browser cannot share a location.";
+        route({ refresh: true });
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          eventsState.near = [pos.coords.longitude, pos.coords.latitude];
+          eventsState.filter = "near";
+          route({ refresh: true });
+        },
+        () => {
+          eventsState.nearError = "Location is off or was not allowed, so events cannot be sorted by distance.";
+          route({ refresh: true });
+        },
+        { timeout: 10000, maximumAge: 300000 },
+      );
+      return;
+    }
     if (filter) {
+      eventsState.nearError = null;
       eventsState.filter = filter.dataset.eventFilter;
       route({ refresh: true });
       return;

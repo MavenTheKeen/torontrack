@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from tests.ttc_helpers import LINE_6_EAST, LINE_6_WEST, T0, alert_feed, static_zip
 from transit.db import connect
 from transit.ttc import static_gtfs, store, surface
+from transit.ttc.realtime import TORONTO
 from transit.ttc.sources import LIGHT_RAIL_LINES
 from transit.web.app import create_app
 
@@ -155,3 +156,13 @@ def test_light_rail_alerts_come_from_the_combined_feed(client, settings):
     assert {a["id"]: a["lines"] for a in alerts["active"]} == {"60": ["6"], "61": ["6"]}
     status = {s["line"]: s["status"] for s in client.get("/api/status").json()["lines"]}
     assert status["6"] == "no_service"
+
+
+@pytest.mark.integration
+def test_last_trains_come_from_the_timetable_for_a_day_of_the_events_page(client):
+    day = T0.astimezone(TORONTO).date()
+    body = client.get(f"/api/last-trains?day={day}").json()
+    last = [t for t in body["stations"]["humber-college"] if t["line"] == "6"]
+    assert last and all(t["towards"] and t["last"].startswith(str(day)) for t in last)
+    assert client.get(f"/api/last-trains?day={day + timedelta(days=30)}").status_code == 422
+    assert client.get("/api/last-trains?day=soon").status_code == 422

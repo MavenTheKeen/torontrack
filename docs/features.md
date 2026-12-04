@@ -113,8 +113,9 @@ cycling network is available as a map layer.
 
 The events page lists the next two weeks of city festivals and community events, and
 concerts, games and shows from Ticketmaster, each with the nearest station and walking
-time. Large arena and stadium events are flagged because they crowd nearby stations
-([events](events.md)).
+time. Large arena and stadium events are flagged because they crowd nearby stations.
+Evening events list the last train home from their station, and any event can be added
+to a calendar or filtered to evenings or to events near the visitor ([events](events.md)).
 
 ![The events page: today's events with their stations, and a day picker for two weeks](screenshots/site-events.png)
 
