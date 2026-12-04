@@ -16,7 +16,7 @@ import json
 import os
 import struct
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from transit.ttc.realtime import TORONTO
 from transit.web import queries
 
 # Only the browser makers' push services: a subscription is an address this server will
@@ -214,6 +215,107 @@ def changes(conn, now: datetime) -> list[dict]:
     return messages
 
 
+# Commute check. Within COMMUTE_WINDOW of a subscription's weekday time, each of its lines
+# is compared with the usual: an active service alert, or a share of regular gaps between
+# trains (within 1.5 times the scheduled headway) over this hour and the one before that
+# is COMMUTE_DROP points below the same hours on the same kind of day over the previous
+# four weeks. Only lines doing worse are reported; a morning with none sends nothing.
+COMMUTE_WINDOW = 10  # Minutes: the sender runs about once a minute.
+COMMUTE_DROP = 15
+COMMUTE_MIN_GAPS = 6
+
+
+def line_regularity(conn, line: str, now: datetime) -> dict | None:
+    """Regular gaps between trains on the line this hour and last, today and usually."""
+    local = now.astimezone(TORONTO)
+    day, hour = (local.date(), local.hour) if local.hour >= 4 else (
+        local.date() - timedelta(days=1), local.hour + 24)  # fmt: skip
+    row = conn.execute(
+        """WITH today AS (SELECT day_type FROM analytics.ttc_service_days
+                          WHERE service_date = %(day)s)
+           SELECT sum(regular_headways) FILTER (WHERE service_date = %(day)s) AS now_regular,
+                  sum(compared_headways) FILTER (WHERE service_date = %(day)s) AS now_compared,
+                  sum(regular_headways) FILTER (WHERE service_date < %(day)s) AS usual_regular,
+                  sum(compared_headways) FILTER (WHERE service_date < %(day)s) AS usual_compared
+           FROM analytics.ttc_headway_reliability_hourly h
+           WHERE route_id = %(line)s AND service_hour IN (%(hour)s - 1, %(hour)s)
+             AND service_date BETWEEN %(day)s - 28 AND %(day)s
+             AND day_type = (SELECT day_type FROM today)""",
+        {"day": day, "hour": hour, "line": line},
+    ).fetchone()
+    if not row or not row["now_compared"] or not row["usual_compared"]:
+        return None
+    return {
+        "now_pct": round(100 * row["now_regular"] / row["now_compared"]),
+        "usual_pct": round(100 * row["usual_regular"] / row["usual_compared"]),
+        "gaps": row["now_compared"],
+    }
+
+
+def commute_report(conn, lines: list[str], now: datetime) -> dict | None:
+    """The message for a commute check, or None when every line is running as usual."""
+    alerts = line_states(conn, now) or {}
+    worse = []
+    for line in lines:
+        if line in alerts:
+            status = queries.STATUS_LABELS.get(alerts[line]["status"], "Service alert")
+            worse.append(f"Line {line}: {status}. {alerts[line]['summary']}")
+            continue
+        try:
+            # A savepoint: a failure here must not undo the round's other writes.
+            with conn.transaction():
+                measured = line_regularity(conn, line, now)
+        except Exception:  # Reliability tables appear after the first dbt build.
+            measured = None
+        if (
+            measured
+            and measured["gaps"] >= COMMUTE_MIN_GAPS
+            and measured["now_pct"] <= measured["usual_pct"] - COMMUTE_DROP
+        ):
+            worse.append(
+                f"Line {line}: trains are uneven. {measured['now_pct']}% of gaps between "
+                f"trains were regular in the last hour or so, against "
+                f"{measured['usual_pct']}% usually at this time."
+            )
+    if not worse:
+        return None
+    return {
+        "title": "Your commute: slower than usual"
+        if len(worse) == 1
+        else f"Your commute: {len(worse)} lines slower than usual",
+        "body": " ".join(worse),
+        "url": f"/#/line/{lines[0]}" if len(lines) == 1 else "/#/",
+        "tag": "commute",
+    }
+
+
+def commute_checks(conn, client, key, now: datetime) -> int:
+    """Send today's commute checks that are due; each subscription is checked once a day."""
+    local = now.astimezone(TORONTO)
+    if local.isoweekday() > 5:
+        return 0
+    minute = local.hour * 60 + local.minute
+    due = conn.execute(
+        """SELECT endpoint, p256dh, auth, lines FROM push.subscriptions
+           WHERE commute_minute BETWEEN %(m)s - %(w)s AND %(m)s
+             AND (commute_checked_on IS NULL OR commute_checked_on < %(today)s)""",
+        {"m": minute, "w": COMMUTE_WINDOW, "today": local.date()},
+    ).fetchall()
+    sent = 0
+    reports: dict[tuple, dict | None] = {}
+    for subscription in due:
+        conn.execute(
+            "UPDATE push.subscriptions SET commute_checked_on = %s WHERE endpoint = %s",
+            (local.date(), subscription["endpoint"]),
+        )
+        lines = tuple(subscription["lines"])
+        if lines not in reports:
+            reports[lines] = commute_report(conn, list(lines), now)
+        if reports[lines]:
+            sent += _deliver(conn, client, key, subscription, reports[lines])
+    return sent
+
+
 def _deliver(conn, client, key, subscription: dict, message: dict) -> bool:
     try:
         status = send(client, key, subscription, message)
@@ -273,4 +375,5 @@ def run_once(conn, client: httpx.Client, key, now: datetime) -> dict:
             "SELECT endpoint, p256dh, auth FROM push.subscriptions WHERE %s = ANY(lines)", (line,)
         ).fetchall():
             sent += _deliver(conn, client, key, subscription, message)
+    sent += commute_checks(conn, client, key, now)
     return {"sent": sent}

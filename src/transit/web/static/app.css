@@ -1026,3 +1026,9 @@ details.month[open] > summary { color: var(--text); }
 
 /* Map legend: the ring drawn around bunched buses and streetcars. */
 .swatch-bunched { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #f08a3c; box-sizing: border-box; }
+
+/* Commute check, under a line's Notify button. */
+.commute { flex-basis: 100%; order: 10; margin: 4px 0 0; }
+.commute summary { cursor: pointer; font-weight: 600; }
+.commute-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.commute-time { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }

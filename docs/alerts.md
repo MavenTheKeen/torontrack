@@ -64,6 +64,18 @@ the key once with `openssl`; with an empty file the feature is off and the butto
 Replacing the key ends every existing subscription. The implementation
 (`transit.push`) is checked against the worked example in RFC 8291.
 
+### Commute check
+
+A subscription may also set a weekday time (`commute` in `POST /api/push`, "HH:MM", or
+"" to turn it off; stored by `push.set_commute`). Within ten minutes after that time,
+once per weekday, the sender looks at each of the subscription's lines and sends one
+notification only if at least one is doing worse than usual: an active service alert, or
+a share of regular gaps between trains (within 1.5 times the scheduled headway) over this
+service hour and the one before that is 15 points or more below the same hours on the same
+kind of day over the previous four weeks, with at least six gaps measured today. A
+morning when every line is running as usual sends nothing. The figures come from
+`analytics.ttc_headway_reliability_hourly`, rebuilt every 15 minutes.
+
 ## Records
 
 `ops.alert_state` holds each component's current status, when it began and what the last

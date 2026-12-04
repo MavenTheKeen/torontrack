@@ -288,17 +288,49 @@ const keyBytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(
 
 // "Notify me" / "Notifying" toggle for a line. Hidden where the browser has no push
 // (an iPhone needs the site added to the Home Screen first) or the server has no key.
+// A commute time being typed survives the page's periodic refresh.
+const commuteDraft = new Map();
+
 function notifyButton(line) {
   if (!pushSupported()) return null;
   const button = el("button", { type: "button", class: "save-button notify-button" });
   const note = el("span", { class: "muted small notify-note", role: "status" });
+  // Commute check: a weekday time at which the server says whether these lines are
+  // running worse than usual (push.commute_checks). Shown once notifications are on.
+  const time = el("input", { type: "time", id: `commute-time-${line}`, class: "commute-time", "aria-label": "Weekday commute time" });
+  time.addEventListener("input", () => commuteDraft.set(line, time.value));
+  const saveTime = el("button", { type: "button", class: "button" }, "Save");
+  const clearTime = el("button", { type: "button", class: "linkish" }, "Turn off");
+  const timeNote = el("span", { class: "muted small", role: "status" });
+  const commute = el("details", { class: "commute", "data-key": "commute" },
+    el("summary", {}, "Commute check"),
+    el("p", { class: "muted small" }, "Pick when you usually leave. On weekdays at that time you get a notification only if your notified lines are running worse than usual: a service alert, or trains much less regular than normal for that hour."),
+    el("p", { class: "commute-row" }, time, saveTime, clearTime),
+    timeNote);
   button.hidden = true;
+  commute.hidden = true;
   let key = null;
   const show = () => {
     const on = notifyLines().includes(line);
     button.setAttribute("aria-pressed", String(on));
     button.textContent = on ? "Notifying ✓" : "Notify me";
+    commute.hidden = !on;
   };
+  const setCommute = async (value) => {
+    timeNote.textContent = "";
+    try {
+      const current = await subscription();
+      if (!current) return;
+      const result = await pushPost({ endpoint: current.endpoint, commute: value });
+      commuteDraft.delete(line);
+      time.value = result.commute || "";
+      timeNote.textContent = result.commute ? `On: weekdays at ${result.commute}.` : "Commute check off.";
+    } catch {
+      timeNote.textContent = "Could not save. Try again.";
+    }
+  };
+  saveTime.addEventListener("click", () => (time.value ? setCommute(time.value) : null));
+  clearTime.addEventListener("click", () => setCommute(""));
   show();
   const subscription = () => navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription());
   api("/api/push")
@@ -308,7 +340,9 @@ function notifyButton(line) {
       button.hidden = false;
       // The browser can end a subscription by itself (permission withdrawn, data cleared).
       const current = await subscription();
-      setNotifyLines(current ? (await pushPost({ endpoint: current.endpoint })).lines : []);
+      const kept = current ? await pushPost({ endpoint: current.endpoint }) : { lines: [] };
+      setNotifyLines(kept.lines);
+      time.value = commuteDraft.get(line) ?? (kept.commute || "");
       show();
     })
     .catch(() => {});
@@ -340,7 +374,7 @@ function notifyButton(line) {
       show();
     }
   });
-  return [button, note];
+  return [button, note, commute];
 }
 
 const titleRow = (heading, kind, id, name) => el("div", { class: "title-row" }, heading, kind === "line" ? notifyButton(String(id)) : null, saveButton(kind, id, name));

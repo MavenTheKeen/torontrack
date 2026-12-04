@@ -217,11 +217,13 @@ class PushKeys(BaseModel):
 
 
 class PushSubscription(BaseModel):
-    """A browser's push subscription and the lines it wants to hear about."""
+    """A browser's push subscription and the lines it wants to hear about. `commute` is a
+    weekday time ("07:45") for the commute check, or "" to turn it off."""
 
     endpoint: str = Field(max_length=1000)
     keys: PushKeys | None = None
     lines: list[str] | None = Field(default=None, max_length=push.MAX_LINES)
+    commute: str | None = Field(default=None, pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")
 
 
 def client_key(host: str) -> str:
@@ -1207,6 +1209,10 @@ def create_app(
             conn.execute("SET TRANSACTION READ WRITE")
             return conn.execute(statement, values).fetchone()["result"]
 
+    def commute_text(endpoint: str) -> str | None:
+        minute = push_call("SELECT push.commute(%s) AS result", (endpoint,))
+        return None if minute is None else f"{minute // 60:02d}:{minute % 60:02d}"
+
     @app.post("/api/push")
     def push_subscription(request: Request, body: PushSubscription):
         """Browser notifications (transit.push). With `lines`, set the lines this
@@ -1223,9 +1229,22 @@ def create_app(
             key = push_call("SELECT push.public_key() AS result", ())
             if key is None:
                 return {"available": False, "key": None, "lines": []}
+            if body.commute is not None:
+                minute = None
+                if body.commute:
+                    hours, minutes = body.commute.split(":")
+                    minute = int(hours) * 60 + int(minutes)
+                push_call(
+                    "SELECT push.set_commute(%s, %s::smallint) AS result", (body.endpoint, minute)
+                )
             if body.lines is None:
                 kept = push_call("SELECT push.lines(%s) AS result", (body.endpoint,))
-                return {"available": True, "key": key, "lines": kept}
+                return {
+                    "available": True,
+                    "key": key,
+                    "lines": kept,
+                    "commute": commute_text(body.endpoint),
+                }
             # Line numbers by form; one that does not exist simply never has news.
             lines = sorted({line for line in body.lines if line.isdigit() and len(line) <= 3})
             if lines and (

@@ -186,3 +186,59 @@ def test_availability_counts_failures_and_silences_as_down(settings):
     assert (day["day"], day["pct"], day["down_minutes"]) == ("2026-11-16", 6.06, 31)
     assert len(result["days"]) == 1 and result["pct"] == 6.06
     assert TestClient(create_app(settings)).get("/api/uptime").json()["uptime"]["available"]
+
+
+@pytest.mark.integration
+def test_commute_check_reports_only_lines_doing_worse_once_a_weekday(settings, monkeypatch):
+    browser, key = Browser(), ec.generate_private_key(ec.SECP256R1())
+    states, measured = {}, {"1": {"now_pct": 85, "usual_pct": 90, "gaps": 20}}
+    monkeypatch.setattr(push, "line_states", lambda conn, now: states)
+    monkeypatch.setattr(push, "line_regularity", lambda conn, line, now: measured.get(line))
+    posts = []
+
+    def handler(request):
+        posts.append(json.loads(browser.decrypt(request.content)))
+        return httpx.Response(201)
+
+    client = TestClient(create_app(settings))
+    friday_9am = datetime(2026, 10, 9, 13, 0, tzinfo=UTC)  # 09:00 in Toronto
+    with (
+        connect(settings.database_url) as conn,
+        httpx.Client(transport=httpx.MockTransport(handler)) as http,
+    ):
+        push.run_once(conn, http, key, friday_9am - timedelta(hours=1))
+        conn.commit()
+        keys = {"p256dh": browser.p256dh, "auth": browser.auth}
+        client.post("/api/push", json={"endpoint": ENDPOINT, "keys": keys, "lines": ["1"]})
+        saved = client.post("/api/push", json={"endpoint": ENDPOINT, "commute": "08:55"}).json()
+        assert saved["commute"] == "08:55"
+        bad_time = {"endpoint": ENDPOINT, "commute": "9am"}
+        assert client.post("/api/push", json=bad_time).status_code == 422
+        # Running about as usual: only the welcome is sent, and the day's check is used up.
+        assert push.run_once(conn, http, key, friday_9am) == {"sent": 1}
+        assert [p["tag"] for p in posts] == ["welcome"]
+        measured["1"] = {"now_pct": 60, "usual_pct": 90, "gaps": 20}
+        assert push.run_once(conn, http, key, friday_9am + timedelta(minutes=1)) == {"sent": 0}
+        conn.commit()
+
+        # A new time resets the day's check; now the line is much less regular than usual.
+        client.post("/api/push", json={"endpoint": ENDPOINT, "commute": "08:58"})
+        posts.clear()
+        assert push.run_once(conn, http, key, friday_9am + timedelta(minutes=2)) == {"sent": 1}
+        assert posts[0]["title"] == "Your commute: slower than usual"
+        assert "60% of gaps" in posts[0]["body"] and "90% usually" in posts[0]["body"]
+        conn.commit()
+
+        # Weekends are skipped; an alert counts even when trains look regular.
+        client.post("/api/push", json={"endpoint": ENDPOINT, "commute": "08:58"})
+        saturday = friday_9am + timedelta(days=1, minutes=2)
+        assert push.run_once(conn, http, key, saturday) == {"sent": 0}
+        states["1"] = {"rank": 2, "status": "delays", "summary": "Delays at Bloor-Yonge"}
+        measured.clear()
+        posts.clear()
+        assert push.run_once(conn, http, key, saturday + timedelta(days=2)) == {"sent": 1}
+        assert posts[-1]["title"] == "Your commute: slower than usual"
+        assert "Delays at Bloor-Yonge" in posts[-1]["body"]
+        conn.commit()
+        cleared = client.post("/api/push", json={"endpoint": ENDPOINT, "commute": ""}).json()
+        assert cleared["commute"] is None
