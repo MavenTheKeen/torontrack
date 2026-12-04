@@ -690,7 +690,8 @@ async function renderEvents(dayParam) {
 const TRY_LINES = 40;
 
 function codeBlock(text) {
-  return el("pre", { class: "code" }, el("code", {}, text));
+  // Focusable, so a keyboard can scroll a long line into view.
+  return el("pre", { class: "code", tabindex: "0" }, el("code", {}, text));
 }
 
 async function tryEndpoint(button) {
