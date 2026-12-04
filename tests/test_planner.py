@@ -394,3 +394,28 @@ def test_planner_reads_live_trip_feeds_that_need_no_key():
     updaters = [u for u in planner.ROUTER_CONFIG["updaters"] if u["type"] == "stop-time-updater"]
     assert {u["feedId"] for u in updaters} == {"ttc", *planner.agencies.AGENCIES}
     assert not any("key" in u["url"] for u in updaters)
+
+
+def test_a_ride_on_the_last_train_of_the_night_is_flagged():
+    from datetime import date as day_type
+
+    def leg(start, direction=0, route="1"):
+        return {"mode": "subway", "network": "ttc", "route": route, "direction": direction,
+                "from_stop_id": "s1", "start": start}  # fmt: skip
+
+    trips = [
+        {"legs": [leg("2026-12-05T01:47:00-05:00")]},  # The last one.
+        {"legs": [leg("2026-12-05T01:35:00-05:00")]},  # 12 minutes before it.
+        {"legs": [leg("2026-12-04T23:00:00-05:00")]},  # Hours before.
+        {"legs": [leg("2026-12-05T01:47:00-05:00", direction=1)]},  # No data that way.
+    ]
+    seen = []
+
+    def last_trains(day):
+        seen.append(day)
+        return {"union": [{"line": "1", "direction": 0, "last": "2026-12-05T01:47:27-05:00"}]}
+
+    web_planner.mark_last_trains(trips, {"s1": {"key": "union", "name": "Union"}}, last_trains)
+    assert [t["legs"][0].get("last_train") for t in trips] == ["last", "near", None, None]
+    assert [t.get("last_train") for t in trips] == [True, True, None, None]
+    assert set(seen) == {day_type(2026, 12, 4)}  # After midnight is still the 4th's service.

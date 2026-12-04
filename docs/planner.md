@@ -130,6 +130,11 @@ escalator was also tagged with Sheppard-Yonge's), so when an alert's text starts
 name of one of the matched stations, only that station keeps it; the map's outage badges
 use the same rule.
 
+A TTC subway ride that is the last train of the night from its station in its direction
+is marked `last_train: "last"`, and one within 20 minutes of it `"near"`, from the same
+timetable as the station pages' last trains (`planner.mark_last_trains`); the trip then
+says it depends on one of the last trains, since missing it means a night bus.
+
 ## Entrances and exits
 
 Each subway ride gets the station entrance to use and the exit to take, from the

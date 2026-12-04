@@ -245,6 +245,9 @@ function planSteps(trip, stepFree = false) {
         leg.exit === null && stepFree ? door("stepfree", "No step-free exit is mapped here; check before you go") : null,
         // TTC's alert text starts with the station's name, so it is shown as it is.
         (leg.outages || []).flatMap((o) => o.alerts).map((text) => el("span", { class: "plan-warn" }, iconSvg("elevator", { size: 14 }), text)),
+        leg.last_train ? el("span", { class: "plan-warn" }, leg.last_train === "last"
+          ? "The last train of the night from here in this direction"
+          : "One of the last trains of the night; the last leaves within 20 minutes") : null,
       ),
     ));
   });
@@ -267,6 +270,7 @@ function planTrips(view) {
         ? `Leave by ${timeFmt.format(new Date(trip.on_time.leave_by))} to arrive on time about 9 times in 10`
         : `About 9 times in 10 you arrive by ${timeFmt.format(new Date(trip.on_time.arrive_by))}`) : null,
       trip.outages && trip.outages.length ? el("span", { class: "warn small" }, `Elevator or escalator out at ${trip.outages.map((o) => o.station).join(", ")}`) : null,
+      trip.last_train ? el("span", { class: "warn small" }, "Depends on one of the last trains tonight") : null,
     ));
   }));
 }

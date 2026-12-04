@@ -1030,6 +1030,18 @@ def create_app(
 
         return cached("agenda", build, AGENDA_ATTRIBUTION)
 
+    def last_trains_for(day: date, data: bool = False):
+        """queries.last_trains for a service day, cached with the slow responses."""
+        return cached(
+            f"last-trains:{day}",
+            lambda conn, now: {
+                "day": str(day),
+                "stations": queries.last_trains(conn, queries.feed_version(conn), day),
+            },
+            store=slow,
+            data=data,
+        )
+
     @app.get("/api/last-trains")
     def last_trains(day: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$")):
         """The last train each way from each station on a day of the Events page, by the
@@ -1040,14 +1052,7 @@ def create_app(
             raise HTTPException(status_code=422, detail="day must be a date") from None
         if wanted not in agenda.window(clock()):
             raise HTTPException(status_code=422, detail="day must be in the next 14 days")
-        return cached(
-            f"last-trains:{day}",
-            lambda conn, now: {
-                "day": day,
-                "stations": queries.last_trains(conn, queries.feed_version(conn), wanted),
-            },
-            store=slow,
-        )
+        return last_trains_for(wanted)
 
     @app.get("/api/roads")
     def road_restrictions():
@@ -1188,6 +1193,14 @@ def create_app(
                 context["outages"],
                 step_free,
             )
+            try:
+                planner.mark_last_trains(
+                    body["itineraries"],
+                    context["station_of_stop"],
+                    lambda day: last_trains_for(day, data=True)["stations"],
+                )
+            except (psycopg.Error, RuntimeError, HTTPException):
+                logger.warning("Last train marks unavailable", exc_info=True)
         try:
             buffers = cached(
                 "on-time",

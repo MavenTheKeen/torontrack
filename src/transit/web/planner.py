@@ -20,6 +20,7 @@ import httpx
 from transit.agencies import route_number, route_title, towards
 from transit.planner import EXTENT
 from transit.regional import clean_name
+from transit.ttc.realtime import service_date
 
 QUERY = """
 query Plan($origin: PlanLabeledLocationInput!, $destination: PlanLabeledLocationInput!,
@@ -329,3 +330,40 @@ def plan(
         "itineraries": itineraries(body["data"]),
         "errors": [e["code"] for e in body["data"]["planConnection"]["routingErrors"]],
     }
+
+
+# A subway ride this close to the last train of the night in its direction is flagged.
+LAST_TRAIN_NEAR_SECONDS = 20 * 60
+
+
+def mark_last_trains(trips: list[dict], station_of_stop: dict, last_trains) -> None:
+    """Flag each TTC subway ride that is the last train of the night from its station in
+    its direction ("last"), or within 20 minutes of it ("near"): missing it means a night
+    bus or a long wait. `last_trains(service_date)` gives queries.last_trains for a day."""
+    for trip in trips:
+        for leg in trip["legs"]:
+            if leg["mode"] != "subway" or leg["network"] != "ttc" or leg["direction"] is None:
+                continue
+            station = station_of_stop.get(leg["from_stop_id"])
+            if not station:
+                continue
+            start = datetime.fromisoformat(leg["start"])
+            last = next(
+                (
+                    t["last"]
+                    for t in last_trains(service_date(start)).get(station["key"], [])
+                    if t["line"] == leg["route"] and t["direction"] == leg["direction"]
+                ),
+                None,
+            )
+            if last is None:
+                continue
+            if isinstance(last, str):
+                last = datetime.fromisoformat(last)
+            left = (last - start).total_seconds()
+            if -60 <= left <= 60:
+                leg["last_train"] = "last"
+            elif 0 < left <= LAST_TRAIN_NEAR_SECONDS:
+                leg["last_train"] = "near"
+            if leg.get("last_train"):
+                trip["last_train"] = True

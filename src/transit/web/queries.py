@@ -172,7 +172,8 @@ def last_trains(conn, version: str, day) -> dict[str, list[dict]]:
     rows = conn.execute(
         f"""WITH services AS ({SERVICES_SQL.format(weekday=weekday)}),
             calls AS (
-              SELECT s.station_key, ls.route_id, ls.towards, st.departure_seconds,
+              SELECT s.station_key, ls.route_id, ls.direction_id, ls.towards,
+                     st.departure_seconds,
                      st.stop_sequence,
                      max(st.stop_sequence) OVER (PARTITION BY st.trip_id) AS final_sequence
               FROM normalized.ttc_line_stops ls
@@ -181,10 +182,10 @@ def last_trains(conn, version: str, day) -> dict[str, list[dict]]:
               JOIN normalized.ttc_trips t USING (feed_version, trip_id)
               WHERE ls.feed_version = %(v)s
                 AND t.service_id IN (SELECT service_id FROM services))
-            SELECT station_key, route_id, towards, min(departure_seconds) AS first,
-                   max(departure_seconds) AS last
+            SELECT station_key, route_id, direction_id, towards,
+                   min(departure_seconds) AS first, max(departure_seconds) AS last
             FROM calls WHERE stop_sequence < final_sequence
-            GROUP BY 1, 2, 3 ORDER BY 1, 2, 3""",
+            GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3""",
         {"v": version, "d": day},
     ).fetchall()
     stations: dict[str, list[dict]] = {}
@@ -192,6 +193,7 @@ def last_trains(conn, version: str, day) -> dict[str, list[dict]]:
         stations.setdefault(r["station_key"], []).append(
             {
                 "line": r["route_id"],
+                "direction": r["direction_id"],
                 "towards": r["towards"],
                 "first": _clock_time(day, r["first"]),
                 "last": _clock_time(day, r["last"]),
