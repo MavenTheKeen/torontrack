@@ -686,3 +686,12 @@ def test_line_badges_are_images_other_sites_may_embed(client):
     assert "TTC Line 1" in badge.text
     assert client.get("/badge/line/99.svg").status_code == 404
     assert client.get("/badge/line/..%2Fx.svg").status_code == 404
+
+
+def test_a_bounded_cache_drops_its_oldest_keys():
+    from transit.web.app import BoundedTTLCache
+
+    cache = BoundedTTLCache(600, 2)
+    for key in "abc":
+        assert cache.get(key, lambda k=key: k.upper()) == key.upper()
+    assert list(cache.cache.items) == ["b", "c"]

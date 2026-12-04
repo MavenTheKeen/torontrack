@@ -1063,3 +1063,14 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 .api-output:empty { display: none; }
 .api-output pre.code { max-height: 360px; }
 .badge-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Day replay */
+.replay-controls { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 8px 0 12px; }
+.replay-field { display: grid; gap: 2px; }
+.replay-chart { overflow-x: auto; padding: 8px; }
+.replay-svg { display: block; min-width: 640px; width: 100%; height: auto; }
+.replay-label { fill: var(--muted); font-size: 11px; }
+.replay-grid { stroke: var(--rule); stroke-width: 1; }
+.replay-train { fill: none; stroke-width: 1.6; stroke-linejoin: round; }
+.replay-gap { stroke: var(--bad); stroke-width: 5; stroke-linecap: round; opacity: 0.55; }
+.replay-cursor { stroke: var(--text); stroke-width: 1.5; }

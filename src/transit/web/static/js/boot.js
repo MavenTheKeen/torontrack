@@ -158,6 +158,7 @@ const EXPLORE = [
     ["#/reliability", null, "Today", "How regularly trains came on each line, hour by hour, and elevator outages."],
     ["#/reliability/report", null, "Long-term report", "Reliability since collection began, compared with TTC's own delay log."],
     ["#/reliability/card", null, "Monthly report card", "A grade for each month of subway, bus and elevator service."],
+    ["#/replay", null, "Day replay", "Every train on a line over three hours of any day in the last 90, with the long gaps marked."],
   ]],
   ["The data", [
     ["#/findings", null, "Findings", "Sources compared: Bike Share and rain, snow and subway delays, potholes, beaches, ghost buses."],
@@ -195,10 +196,10 @@ function renderExplore() {
 }
 
 // Pages reached from Explore keep its tab marked.
-const EXPLORE_KINDS = new Set(["explore", "findings", "wrapped", "data", "pipeline", "developers"]);
+const EXPLORE_KINDS = new Set(["explore", "findings", "wrapped", "data", "pipeline", "developers", "replay"]);
 
 // One count per page opened, by page name only (ops.page_views); refreshes are not views.
-const COUNTED = new Set(["map", "line", "station", "stop", "reliability", "findings", "events", "pipeline", "data", "wrapped", "explore", "developers"]);
+const COUNTED = new Set(["map", "line", "station", "stop", "reliability", "findings", "events", "pipeline", "data", "wrapped", "explore", "developers", "replay"]);
 
 function countView(kind) {
   const page = COUNTED.has(kind) ? kind : !kind ? "status" : null;
@@ -240,6 +241,7 @@ async function route({ refresh = false } = {}) {
     else if (kind === "wrapped") content = await renderWrapped();
     else if (kind === "explore") content = renderExplore();
     else if (kind === "developers") content = await renderDevelopers();
+    else if (kind === "replay") content = await renderReplay();
     else if (kind === "events") content = await renderEvents(id);
     else if (kind === "findings") content = await renderFindings();
     else content = await renderHome();
@@ -318,7 +320,8 @@ window.addEventListener("hashchange", () => {
 });
 setInterval(() => {
   // The map refreshes its own layers in place; re-rendering would rebuild it.
-  if (document.visibilityState !== "visible" || location.hash.startsWith("#/map")) return;
+  // The replay shows a past window and may be playing; re-rendering would stop it.
+  if (document.visibilityState !== "visible" || location.hash.startsWith("#/map") || location.hash.startsWith("#/replay")) return;
   route({ refresh: true });
 }, REFRESH_MS);
 window.addEventListener("resize", setHeaderHeight);

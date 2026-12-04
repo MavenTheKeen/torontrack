@@ -885,3 +885,118 @@ async function renderReport() {
     ),
   ];
 }
+
+// Day replay (#/replay): a time-distance chart of every train on a line for three hours of
+// a day, from /api/replay. Each line is a train; the steeper, the faster. Rows are stations
+// in the line's order; a red bar on a row is a gap between trains far longer than usual.
+const replayState = { line: "1", day: null, direction: 0, start: 16 };
+const REPLAY_PLAY_MS = 30000;
+// A gap is marked when it is over twice the station's median gap in the window, and over 8
+// minutes, so a quiet late evening is not all red.
+const REPLAY_GAP_MIN = 480;
+
+function replayGaps(data) {
+  const byStation = new Map();
+  for (const t of data.trains) for (const [i, at] of t.arrivals) byStation.set(i, [...(byStation.get(i) || []), at]);
+  const gaps = [];
+  for (const [i, times] of byStation) {
+    times.sort((a, b) => a - b);
+    const spans = times.slice(1).map((t, k) => [times[k], t]);
+    if (spans.length < 3) continue;
+    const sorted = spans.map(([a, b]) => b - a).sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    for (const [a, b] of spans) if (b - a > Math.max(2 * median, REPLAY_GAP_MIN)) gaps.push({ station: i, from: a, to: b });
+  }
+  return gaps.sort((a, b) => (b.to - b.from) - (a.to - a.from));
+}
+
+function replayChart(data, gaps, colour) {
+  const W = 1000, L = 150, R = 12, top = 28, rowH = 16;
+  const n = data.stations.length;
+  const H = top + rowH * (n - 1) + 24;
+  const t0 = Date.parse(data.start) / 1000, t1 = Date.parse(data.end) / 1000;
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (i) => top + i * rowH;
+  const ticks = [];
+  for (let t = Math.ceil(t0 / 1800) * 1800; t <= t1; t += 1800) ticks.push(t);
+  const paths = [];
+  for (const train of data.trains) {
+    let run = [];
+    const flush = () => { if (run.length > 1) paths.push(svgNode("polyline", { class: "replay-train", stroke: colour, points: run.map(([i, t]) => `${x(t).toFixed(1)},${y(i)}`).join(" ") }, svgNode("title", {}, `Train ${train.id}`))); run = []; };
+    for (const point of train.arrivals) {
+      const last = run[run.length - 1];
+      if (last && (Math.abs(point[0] - last[0]) > 3 || point[1] - last[1] > 900)) flush();
+      run.push(point);
+    }
+    flush();
+  }
+  const cursor = svgNode("line", { class: "replay-cursor", x1: L, x2: L, y1: top - 10, y2: H - 18 });
+  const svg = svgNode("svg", { viewBox: `0 0 ${W} ${H}`, class: "replay-svg", role: "img", "aria-label": `Time-distance chart of ${data.trains.length} trains` },
+    ticks.map((t) => [svgNode("line", { class: "replay-grid", x1: x(t), x2: x(t), y1: top - 6, y2: H - 18 }),
+      svgNode("text", { class: "replay-label", x: x(t), y: 12, "text-anchor": "middle" }, timeFmt.format(new Date(t * 1000)))]),
+    data.stations.map((s, i) => svgNode("text", { class: "replay-label", x: L - 8, y: y(i) + 4, "text-anchor": "end" }, s.name)),
+    gaps.map((g) => svgNode("line", { class: "replay-gap", x1: x(g.from), x2: x(g.to), y1: y(g.station), y2: y(g.station) },
+      svgNode("title", {}, `${durationText(g.to - g.from)} gap at ${data.stations[g.station].name}, ${timeFmt.format(new Date(g.from * 1000))}`))),
+    paths,
+    cursor);
+  return { svg, cursor, x, t0, t1 };
+}
+
+function replayPlay(chart, button, readout, data) {
+  const begun = performance.now();
+  button.disabled = true;
+  const frame = (now) => {
+    if (!chart.svg.isConnected) return;
+    const share = Math.min(1, (now - begun) / REPLAY_PLAY_MS);
+    const t = chart.t0 + share * (chart.t1 - chart.t0);
+    chart.cursor.setAttribute("x1", chart.x(t));
+    chart.cursor.setAttribute("x2", chart.x(t));
+    const moving = data.trains.filter((tr) => tr.arrivals.length && tr.arrivals[0][1] <= t && t <= tr.arrivals[tr.arrivals.length - 1][1]).length;
+    readout.textContent = `${timeFmt.format(new Date(t * 1000))} · ${plural(moving, "train", "trains")} on the line`;
+    if (share < 1) requestAnimationFrame(frame);
+    else button.disabled = false;
+  };
+  requestAnimationFrame(frame);
+}
+
+async function renderReplay() {
+  const { line, direction, start } = replayState;
+  // Without a day the server picks yesterday, a full day, by its own clock.
+  const data = await api(`/api/replay?line=${line}&direction=${direction}&start=${start}${replayState.day ? `&day=${replayState.day}` : ""}`);
+  replayState.day = data.day;
+  const meta = lines.find((l) => l.id === line) || { directions: [] };
+  const gaps = replayGaps(data);
+  const chart = replayChart(data, gaps, meta.color || "#777");
+  const readout = el("p", { class: "muted small", "aria-live": "polite" }, "Press play to run the three hours in 30 seconds.");
+  const play = el("button", { type: "button", class: "button small" }, "Play");
+  play.addEventListener("click", () => replayPlay(chart, play, readout, data));
+  const worst = gaps[0];
+  const field = (label, control) => el("label", { class: "replay-field" }, el("span", { class: "small muted" }, label), control);
+  const select = (key, options) => {
+    const node = el("select", { "data-replay": key }, options.map(([value, text]) => el("option", { value: String(value), selected: String(value) === String(replayState[key]) ? "" : null }, text)));
+    return node;
+  };
+  const form = el("div", { class: "replay-controls" },
+    field("Line", select("line", lines.filter((l) => !l.timetable).map((l) => [l.id, `Line ${l.id}`]))),
+    field("Day", el("input", { type: "date", "data-replay": "day", value: data.day, min: data.first_day, max: data.last_day })),
+    field("Direction", select("direction", meta.directions.map((d) => [d.direction_id, `Towards ${d.towards}`]))),
+    field("From", select("start", Array.from({ length: 22 }, (_, k) => [k + 4, hourLabel(k + 4)]))));
+  form.addEventListener("change", (event) => {
+    const key = event.target.dataset.replay;
+    if (!key) return;
+    replayState[key] = key === "day" || key === "line" ? event.target.value : Number(event.target.value);
+    if (key === "line") replayState.direction = 0;
+    route({ refresh: true });
+  });
+  return [
+    el("h1", {}, "Day replay"),
+    el("p", { class: "muted" }, "Every train on a line over three hours, from the arrivals this site measured. Each line is a train: the steeper, the faster. Red bars are gaps between trains over twice as long as usual at that station."),
+    form,
+    el("p", {}, data.trains.length
+      ? `${plural(data.trains.length, "train", "trains")}. ${worst ? `Longest unusual gap: ${durationText(worst.to - worst.from)} at ${data.stations[worst.station].name}, ${timeFmt.format(new Date(worst.from * 1000))}.` : "No unusual gaps."}`
+      : "No trains were measured in these hours."),
+    el("p", { class: "agenda-actions" }, play, readout),
+    el("div", { class: "replay-chart card" }, chart.svg),
+    el("p", { class: "muted small" }, "Arrivals are inferred from TTC's predictions (see Reliability). The last 90 days are kept."),
+  ];
+}

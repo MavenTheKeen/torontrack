@@ -63,6 +63,7 @@ from transit.web import (
     planner,
     queries,
     regional,
+    replay,
     report,
     report_card,
     surface,
@@ -151,6 +152,22 @@ class Encoded:
                 separators=(",", ":"),
             ).encode()
         return Response(self.body, media_type="application/json")
+
+
+class BoundedTTLCache:
+    """A TTLCache that keeps at most `size` keys, dropping the oldest first: for responses
+    keyed by visitor input (a line, day and hour), which an unbounded cache would let grow
+    without limit."""
+
+    def __init__(self, seconds: float, size: int):
+        self.cache, self.size = TTLCache(seconds), size
+
+    def get(self, key, compute, background=False):
+        value = self.cache.get(key, compute, background)
+        with self.cache.lock:
+            while len(self.cache.items) > self.size:
+                self.cache.items.pop(next(iter(self.cache.items)))
+        return value
 
 
 class TTLCache:
@@ -1061,6 +1078,35 @@ def create_app(
             data=data,
         )
 
+    replays = BoundedTTLCache(600, 64)
+
+    @app.get("/api/replay")
+    def day_replay(
+        line: str = Query(pattern=r"^\d{1,2}$"),
+        day: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+        direction: int = Query(0, ge=0, le=1),
+        start: int = Query(16, ge=replay.FIRST_HOUR, le=replay.LAST_HOUR),
+    ):
+        """Every train's measured arrivals on a line, direction and three hours of a day
+        (transit.web.replay), for the Day replay page. Without a day, yesterday's."""
+        today = queries.service_date(clock())
+        first = today - timedelta(days=replay.KEEP_DAYS - 1)
+        try:
+            wanted = date.fromisoformat(day) if day else today - timedelta(days=1)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="day must be a date") from None
+        if not first <= wanted <= today:
+            raise HTTPException(status_code=422, detail="day must be in the last 90 days")
+        return cached(
+            f"replay:{line}:{wanted}:{direction}:{start}",
+            lambda conn, now: {
+                "first_day": first.isoformat(),
+                "last_day": today.isoformat(),
+                **replay.replay(conn, queries.feed_version(conn), line, wanted, direction, start),
+            },
+            store=replays,
+        )
+
     @app.get("/api/catalog")
     def endpoint_catalog():
         """The public API, as on the Developers page (api_catalog)."""
@@ -1291,7 +1337,7 @@ def create_app(
     # Pages the site has; anything else is not counted.
     counted_pages = {
         "status", "map", "line", "station", "stop", "reliability", "findings", "events",
-        "pipeline", "data", "wrapped", "explore", "developers",
+        "pipeline", "data", "wrapped", "explore", "developers", "replay",
     }  # fmt: skip
 
     @app.post("/api/view", status_code=204)

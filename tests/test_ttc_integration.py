@@ -318,3 +318,35 @@ def test_the_countdown_is_kept_when_the_train_is_first_10_5_and_2_minutes_away(c
     assert event["countdown_5"] == T0 + timedelta(seconds=720)  # The first at 4 to 5 minutes.
     assert event["countdown_2"] == T0 + timedelta(seconds=740)
     assert event["predicted_arrival"] == T0 + timedelta(seconds=740)
+
+
+def test_a_day_replay_lists_each_train_s_completed_arrivals(conn, settings):
+    from fastapi.testclient import TestClient
+
+    from transit.ttc.realtime import TORONTO, service_date
+    from transit.web import queries, replay
+    from transit.web.app import create_app
+
+    def snap(at, stops):
+        return trip_feed(at, [{"trip_id": "1", "route_id": "1", "stops": stops}])
+
+    t1, t2 = T0, T0 + timedelta(seconds=30)
+    ingest(conn, "trips_subway", snap(t1, [("13806", 3, 20), ("13807", 4, 110)]), t1)
+    ingest(conn, "trips_subway", snap(t2, [("13807", 4, 80)]), t2)
+    day = service_date(T0)
+    hour = T0.astimezone(TORONTO).hour
+    version = queries.feed_version(conn)
+    found = [replay.replay(conn, version, "1", day, direction, hour) for direction in (0, 1)]
+    trains = [t for body in found for t in body["trains"]]
+    # Only the passed platform (13806) is an arrival; 13807 is still ahead.
+    assert len(trains) == 1 and len(trains[0]["arrivals"]) == 1
+    index, at = trains[0]["arrivals"][0]
+    assert at == int((T0 + timedelta(seconds=20)).timestamp())
+    body = next(b for b in found if b["trains"])
+    assert body["stations"][index]["key"]
+    client = TestClient(create_app(settings, clock=lambda: T0))
+    assert client.get(f"/api/replay?line=1&day={day}&start={hour}").status_code == 200
+    assert client.get("/api/replay?line=1").json()["day"] == str(day - timedelta(days=1))
+    old = day - timedelta(days=120)
+    assert client.get(f"/api/replay?line=1&day={old}").status_code == 422
+    assert client.get(f"/api/replay?line=1&day={day}&start=2").status_code == 422

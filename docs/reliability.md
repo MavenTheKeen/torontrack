@@ -137,6 +137,18 @@ unseen trip would count as fully run.
 Days with and without road restrictions along each route are compared in
 `ttc_surface_closure_effect`; see [road restrictions](roads.md#closures-and-bus-reliability).
 
+## Day replay
+
+`#/replay` draws a time-distance chart of every subway train on one line and direction for
+three hours of any day in the last 90 (the arrivals' retention), from `/api/replay`
+(`src/transit/web/replay.py`). Rows are stations in the line's direction-0 order, so both
+directions read the same way; each polyline is one train's completed arrivals, broken
+where it jumps over 3 stations or 15 minutes. A gap between trains at a station is marked
+in red when it is over twice that station's median gap in the window and over 8 minutes.
+Play moves a cursor across the window in 30 seconds and counts the trains on the line.
+Without a day the server shows yesterday, by its own clock. Responses are cached for 10
+minutes in a cache of at most 64 windows.
+
 ## Monthly report card
 
 `#/reliability/card` shows each finished month (`src/transit/web/report_card.py`). Lines,
