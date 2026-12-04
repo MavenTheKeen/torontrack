@@ -96,3 +96,26 @@ def test_ghost_routes_ranks_the_share_not_seen():
     assert "7% across all routes" in found["summary"]
     assert found["period"] == [day, date(2026, 11, 30)]
     assert findings.ghost_routes(FakeConn(routes[:5], [{"missing": 0.07}])) is None
+
+
+def test_event_crowds_compares_event_evenings_once_there_are_enough():
+    day = date(2026, 12, 1)
+
+    def row(crowd, nights, median, long_share):
+        return {"crowd": crowd, "gaps": 500, "nights": nights, "median": median,
+                "long_share": long_share, "first": day, "last": date(2027, 1, 30)}  # fmt: skip
+
+    found = findings.event_crowds(FakeConn([row(True, 12, 330, 0.08), row(False, 40, 240, 0.03)]))
+    assert (
+        found["title"]
+        == "Line 1 downtown gaps are 1.5 min longer when arena and stadium crowds leave"
+    )
+    assert found["chart"]["series"][0]["values"] == [4.0, 5.5]
+    assert "8% of the total against 3%" in found["summary"]
+    same = findings.event_crowds(FakeConn([row(True, 12, 250, 0.03), row(False, 40, 240, 0.03)]))
+    assert same["title"].endswith("runs about as usual when arena and stadium crowds leave")
+    # Too few event evenings yet: no finding.
+    assert (
+        findings.event_crowds(FakeConn([row(True, 4, 330, 0.08), row(False, 40, 240, 0.03)]))
+        is None
+    )

@@ -187,6 +187,11 @@ def test_refresh_without_a_key_is_skipped_and_with_one_replaces_upcoming(setting
         statuses = [r["status"] for r in conn.execute(
             "SELECT status FROM ops.ticketed_event_refreshes ORDER BY refresh_id")]  # fmt: skip
     assert ids == ["G1"] and statuses == ["skipped", "loaded"]
+    with connect(settings.database_url) as conn:
+        starts = conn.execute("SELECT venue, starts_at FROM normalized.major_venue_starts")
+        assert [(r["venue"], r["starts_at"]) for r in starts] == [
+            ("scotiabank arena", datetime(2026, 10, 17, 23, tzinfo=UTC))
+        ]
 
     class Failing:
         def fetch_bytes(self, url, host):

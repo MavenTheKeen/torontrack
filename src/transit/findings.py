@@ -461,6 +461,95 @@ def ghost_routes(conn) -> dict | None:
     }
 
 
+# Downtown Line 1 stations that serve Scotiabank Arena, Rogers Centre and Coca-Cola
+# Coliseum crowds. Evenings are 8 p.m. to midnight, when crowds leave; an event evening has
+# an event at one of those venues that started 2 to 4 hours before the train.
+CROWD_STATIONS = ("union", "st-andrew", "king")
+CROWD_VENUES = ("scotiabank arena", "rogers centre", "coca-cola coliseum")
+CROWD_MIN_NIGHTS = 10
+
+
+def event_crowds(conn) -> dict | None:
+    """Line 1 gaps between trains at the downtown stations on evenings when an arena or
+    stadium crowd leaves, against other evenings."""
+    rows = conn.execute(
+        """WITH gaps AS (
+             SELECT h.service_date, h.headway_seconds,
+                    EXISTS (SELECT 1 FROM normalized.major_venue_starts e
+                            WHERE e.venue = ANY(%(venues)s)
+                              AND h.arrived_at BETWEEN e.starts_at + interval '2 hours'
+                                                   AND e.starts_at + interval '4 hours')
+                      AS crowd
+             FROM analytics.ttc_headways h
+             WHERE h.route_id = '1' AND h.station_key = ANY(%(stations)s)
+               AND NOT h.implausible AND NOT h.spans_collection_gap AND NOT h.outside_service
+               AND NOT h.is_terminal
+               AND extract(hour FROM h.arrived_at AT TIME ZONE 'America/Toronto') >= 20
+               AND h.service_date >= (SELECT min(starts_at)::date
+                                      FROM normalized.major_venue_starts))
+           SELECT crowd, count(*) AS gaps, count(DISTINCT service_date) AS nights,
+                  percentile_cont(0.5) WITHIN GROUP (ORDER BY headway_seconds) AS median,
+                  avg((headway_seconds > 600)::int) AS long_share,
+                  min(service_date) AS first, max(service_date) AS last
+           FROM gaps GROUP BY crowd""",
+        {"venues": list(CROWD_VENUES), "stations": list(CROWD_STATIONS)},
+    ).fetchall()
+    by = {r["crowd"]: r for r in rows}
+    crowd, other = by.get(True), by.get(False)
+    if not crowd or not other or crowd["nights"] < CROWD_MIN_NIGHTS:
+        return None
+    worse = float(crowd["median"]) - float(other["median"])
+    return {
+        "id": "event-crowds",
+        "numbers": {
+            "nights": crowd["nights"],
+            "median_crowd": round(float(crowd["median"])),
+            "median_other": round(float(other["median"])),
+        },
+        "topic": "Subway",
+        "title": (
+            "Line 1 downtown runs about as usual when arena and stadium crowds leave"
+            if abs(worse) < 30
+            else f"Line 1 downtown gaps are {abs(worse) / 60:.1f} min "
+            f"{'longer' if worse > 0 else 'shorter'} when arena and stadium crowds leave"
+        ),
+        "summary": (
+            f"On {crowd['nights']} evenings with an event at Scotiabank Arena, Rogers Centre "
+            f"or Coca-Cola Coliseum, the median gap between Line 1 trains at Union, St Andrew "
+            f"and King as the crowd left was {float(crowd['median']) / 60:.1f} minutes, "
+            f"against {float(other['median']) / 60:.1f} on other evenings. Gaps over 10 "
+            f"minutes were {_pct(float(crowd['long_share']))}% of the total against "
+            f"{_pct(float(other['long_share']))}%."
+        ),
+        "chart": {
+            "kind": "bars",
+            "x": ["Other evenings", "Event evenings"],
+            "y_label": "Median gap between trains (min)",
+            "series": [
+                {
+                    "name": "Median gap (min)",
+                    "values": [
+                        round(float(other["median"]) / 60, 1),
+                        round(float(crowd["median"]) / 60, 1),
+                    ],
+                }
+            ],
+        },
+        "method": (
+            "Measured gaps between Line 1 trains at Union, St Andrew and King from 8 p.m. to "
+            "the end of service. A gap is on an event evening when an event at one of the "
+            "three venues started 2 to 4 hours before the train arrived. Only nights since "
+            "the site began recording venue start times are compared, and at least "
+            f"{CROWD_MIN_NIGHTS} event evenings are needed."
+        ),
+        "period": [min(r["first"] for r in rows), max(r["last"] for r in rows)],
+        "sources": [
+            "TTC GTFS-realtime predictions",
+            "Ticketmaster Discovery API (venue start times)",
+        ],
+    }
+
+
 def all_findings(conn, today: date) -> list[dict]:
     found = []
     for build in (
@@ -471,6 +560,7 @@ def all_findings(conn, today: date) -> list[dict]:
         lambda: beach_rain(conn),
         lambda: food_age(conn, today),
         lambda: ghost_routes(conn),
+        lambda: event_crowds(conn),
     ):
         try:
             result = build()

@@ -79,6 +79,7 @@ refresh is recorded as `skipped`.
 | Table | Holds |
 | --- | --- |
 | `normalized.ticketed_events` | Upcoming events: name, segment and genre, start (or date with time to be announced), status, venue, address, coordinates and Ticketmaster link |
+| `normalized.major_venue_starts` | Only the venue and start time of each timed event at a major venue, kept after the listing is deleted: no name, link or other content. The crowd finding compares Line 1 service against it. |
 | `ops.ticketed_event_refreshes` | Every refresh: status (`loaded`, `skipped`, `failed`), requests, events and skipped listings by reason |
 
 Unlike the other sources, the tests do not use recorded responses: the terms' limit on

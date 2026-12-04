@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo
 
 from transit.db import connect
 from transit.http import FeedClient, FetchError
+from transit.web.agenda import MAJOR_VENUES
 
 TORONTO = ZoneInfo("America/Toronto")
 HOST = "app.ticketmaster.com"
@@ -222,6 +223,19 @@ def load(conn, rows: list[dict], today: date, now: datetime) -> None:
                 VALUES ({", ".join(f"%({c})s" for c in COLUMNS)}, %(now)s)
                 ON CONFLICT (event_id) DO NOTHING""",
             [{**r, "now": now} for r in rows],
+        )
+        # Kept after the listing goes: only which major venue had an event when.
+        starts = {
+            (venue, r["starts_at"])
+            for r in rows
+            if r.get("starts_at") and not r.get("time_tbd") and r.get("status") != "cancelled"
+            for venue in MAJOR_VENUES
+            if venue in (r.get("venue") or "").casefold()
+        }
+        cur.executemany(
+            """INSERT INTO normalized.major_venue_starts (venue, starts_at) VALUES (%s, %s)
+               ON CONFLICT DO NOTHING""",
+            sorted(starts),
         )
 
 
