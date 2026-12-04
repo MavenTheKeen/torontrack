@@ -207,3 +207,32 @@ def test_ttc_predictions_replace_estimates_at_a_stop(client, settings):
         ("8001", "Brimley", 190, "prediction"),
         ("8002", "Brimley", 590, "prediction"),
     ]
+
+
+def test_bunched_pairs_need_a_long_scheduled_gap_and_skip_terminals():
+    from transit.web import surface as web_surface
+
+    offsets = [60 * i for i in range(10)]
+    pattern = {"pattern_id": 7, "direction_id": 0, "towards": "Kipling", "offsets": offsets}
+
+    def bus(vehicle, position, pattern=pattern, age=10):
+        return {"vehicle_id": vehicle, "route_id": "29", "pattern": pattern, "position": position,
+                "reported_at": T0 - timedelta(seconds=age)}  # fmt: skip
+
+    matched = [
+        bus("a", 4.0),  # 240 s along
+        bus("b", 4.5),  # 30 s ahead of a: bunched
+        bus("c", 1.0),  # Near the start: layover, left out
+        bus("d", 1.5),
+        bus("e", 6.0, age=600),  # Stale report
+        bus("f", 6.2),  # 2 minutes ahead of b: not bunched
+        bus("g", 5.0, pattern={**pattern, "pattern_id": "yrt:1"}),  # Another agency
+    ]
+    headways = {("29", 0): 600.0}
+    assert web_surface.bunched(matched, T0, headways) == [
+        {"route": "29", "towards": "Kipling", "vehicles": ["b", "a"], "apart_seconds": 30,
+         "scheduled_seconds": 600}
+    ]  # fmt: skip
+    assert web_surface.bunched(matched, T0, {("29", 0): 300.0}) == []  # Frequent route
+    # 07:00 UTC is 03:00 in Toronto (EDT): hour 27 of the service day before.
+    assert web_surface.service_hour(T0.replace(hour=7)) == (T0.date() - timedelta(days=1), 27)

@@ -168,3 +168,15 @@ trains and docks carry the colour. It uses the Protomaps v4 layer names (`earth`
 Map data © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright). Basemap tiles by
 Protomaps.
+
+### Bunched buses and streetcars
+
+`/api/vehicles` also lists `bunched`: pairs of TTC vehicles on the same route pattern less
+than 90 seconds of timetable apart, measured by where each sits on the pattern's
+scheduled stop times, on a route whose median scheduled gap this service hour is 6
+minutes or more. That gap comes from `analytics.ttc_surface_scheduled` for the latest
+loaded service day on the same day of the week. Vehicles within two stops of either end
+of their pattern (where buses wait together at terminals) and reports older than two
+minutes are left out, as are other agencies' vehicles. The map rings each bunched
+vehicle, and its panel names the other vehicle and the two gaps. Pairs on different
+branches of a route are not compared.

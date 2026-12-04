@@ -657,7 +657,7 @@ function meter(pct) {
   );
 }
 
-function durationText(minutes) {
+function outageText(minutes) {
   const h = Math.floor(minutes / 60);
   return h ? `${h} h ${minutes % 60} min` : `${minutes} min`;
 }
@@ -744,7 +744,7 @@ function outageItem(o) {
     {},
     el("a", { href: `#/station/${o.station_key}` }, o.station_name),
     el("span", { class: "muted" }, ` ${o.device_type}`),
-    el("span", { class: "mins" }, o.began_before_collection ? `≥ ${durationText(o.duration_minutes)}` : durationText(o.duration_minutes)),
+    el("span", { class: "mins" }, o.began_before_collection ? `≥ ${outageText(o.duration_minutes)}` : outageText(o.duration_minutes)),
   );
 }
 
@@ -873,7 +873,7 @@ async function renderReliability() {
   const resolvedText =
     outages.median_resolved_minutes === null
       ? ""
-      : ` (median ${durationText(outages.median_resolved_minutes)}, longest ${durationText(outages.longest_resolved_minutes)})`;
+      : ` (median ${outageText(outages.median_resolved_minutes)}, longest ${outageText(outages.longest_resolved_minutes)})`;
   return [
     ...reliabilityHeader("today"),
     el(
@@ -1564,6 +1564,16 @@ function trainFeatures(trains, coords, nowMs = Date.now()) {
   return features;
 }
 
+// Pairs of buses or streetcars running bunched now (surface.bunched): vehicle id -> the
+// pair it is in.
+const BUNCH_COLOUR = "#f08a3c";
+
+function bunchedBy(data) {
+  const out = new Map();
+  for (const pair of data.bunched || []) for (const id of pair.vehicles) out.set(id, pair);
+  return out;
+}
+
 function vehicleRecords(data) {
   const i = Object.fromEntries(data.fields.map((f, k) => [f, k]));
   return data.vehicles.map((v) => ({
@@ -1607,7 +1617,7 @@ function moveVehicles(view) {
       const coord = place(`v:${v.id}`, at.coord);
       const bearing = heading && !still ? turn(view.glide, `v:${v.id}`, at.bearing, now) : at.bearing;
       // Only what the map's layers draw; the vehicle panel reads the rest from view.vehicles.
-      return point(coord, { id: v.id, route: v.route, label: routeName(view, v.route), mode: v.mode, bearing: heading ? bearing : 0, heading, fade: at.fade, moving: "vehicle" });
+      return point(coord, { id: v.id, route: v.route, label: routeName(view, v.route), mode: v.mode, bearing: heading ? bearing : 0, heading, fade: at.fade, moving: "vehicle", bunched: Boolean(view.bunched && view.bunched.has(v.id)) });
     });
     moving.push(...view.vehicleFeatures.filter(inView));
   }
@@ -1707,6 +1717,12 @@ function addSurfaceLayers(map) {
     "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 2.5, 18, 6], "circle-color": c.stop, "circle-stroke-color": c.stopStroke, "circle-stroke-width": 1.4,
     "circle-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.4, 1], "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.4, 1],
   } }, "outages");
+  // A ring around buses and streetcars running bunched, under the vehicle itself.
+  map.addLayer({ id: "vehicle-bunched", type: "circle", source: "moving", filter: ["all", ["==", ["get", "moving"], "vehicle"], ["get", "bunched"]], minzoom: 11, paint: {
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 5, 14, 10, 17, 18], "circle-color": "rgba(0,0,0,0)",
+    "circle-stroke-color": BUNCH_COLOUR, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 16, 3],
+    "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0, 11.5, ["get", "fade"]],
+  } }, "outages");
   map.addLayer({ id: "vehicles", type: "circle", source: "moving", filter: ["==", ["get", "moving"], "vehicle"], minzoom: 11, maxzoom: 14, paint: {
     "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 1.6, 14, 4], "circle-color": modeColour,
     "circle-stroke-color": c.casing, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 11, 0.4, 14, 1.2],
@@ -1785,6 +1801,16 @@ function clearRoute(view) {
   if (source) source.setData(featureCollection([]));
 }
 
+function bunchNote(view, id) {
+  const pair = view.bunched && view.bunched.get(id);
+  if (!pair) return null;
+  const other = pair.vehicles.find((x) => x !== id);
+  const leading = pair.vehicles[0] === id;
+  return el("p", { class: "warn" },
+    `Bunched: ${leading ? "running just ahead of" : "running right behind"} vehicle ${other}, about ${durationText(pair.apart_seconds)} apart where the timetable has ${durationText(pair.scheduled_seconds)} between buses. `,
+    el("span", { class: "muted small" }, leading ? "Riders further along may face a long wait after these two pass." : "This one usually has room; the one ahead picks up most riders."));
+}
+
 function vehicleSheet(view, id) {
   const f = (view.vehicleFeatures || []).find((x) => x.properties.id === id);
   if (!f) return null;
@@ -1795,6 +1821,7 @@ function vehicleSheet(view, id) {
     el("h2", { class: "with-badge" }, routePill(view, v.route, { button: false }), route ? route.long_name : `Route ${v.route}`),
     el("p", {}, v.towards ? `Towards ${v.towards}` : el("span", { class: "muted" }, "Not matched to its route right now (detour or not yet in service)")),
     v.occupancy ? el("p", { class: "muted" }, OCCUPANCY[v.occupancy] || v.occupancy) : null,
+    bunchNote(view, id),
     el("p", { class: "muted small" }, `Vehicle ${id}. Position from TTC's live feed, which updates every 10 to 30 seconds; in between, the map estimates its movement along the route.`),
     el("p", { class: "sheet-actions" }, el("button", { type: "button", class: "button", "data-route": v.route }, `Show route ${route ? route.short_name : v.route}`)),
   ];
@@ -2049,6 +2076,7 @@ function loadShownLayers(view) {
     api("/api/vehicles").then((vehicles) => {
       if (activeMap !== view) return;
       view.vehicles = vehicleRecords(vehicles);
+      view.bunched = bunchedBy(vehicles);
       newPositions(view);
     }).catch(() => fill(view.status, el("span", { class: "warn" }, "Buses and streetcars are unavailable right now")));
     // Route patterns let vehicles move along their routes; until they load, vehicles
@@ -4338,7 +4366,10 @@ async function refreshTrains(view) {
   try {
     const [trains, vehicles] = await Promise.all([api("/api/trains"), view.vehiclesLoaded ? api("/api/vehicles") : null]);
     view.trains = trains;
-    if (vehicles) view.vehicles = vehicleRecords(vehicles);
+    if (vehicles) {
+      view.vehicles = vehicleRecords(vehicles);
+      view.bunched = bunchedBy(vehicles);
+    }
     newPositions(view);
     refreshRegional(view);
     if (view.selected && view.selected.kind === "stop") loadStopSheet(view, view.selected.id);
@@ -4419,6 +4450,7 @@ function mapLegend() {
       legendRow(el("span", { class: "swatch-pill" }, "LW"), "Regional train, live where Metrolinx reports it, else by timetable"),
       legendRow(el("span", { class: "swatch-station", "aria-hidden": "true" }), "Station"),
       legendRow(badgeEl("elevator", OUTAGE_COLOUR, "#141d3b", { size: 20 }), "Elevator or escalator out of service"),
+      legendRow(el("span", { class: "swatch-bunched", "aria-hidden": "true" }), "Bus or streetcar running bunched: under 90 seconds behind another on a route scheduled 6 or more minutes apart"),
     ),
     el("p", { class: "muted small" }, "Between updates, trains, buses and streetcars move along their routes by estimate: subway trains to TTC's predicted arrival, buses at their route's usual pace from their last report, regional trains along their timetable from their last live report. A faded bus or streetcar has not reported for over two and a half minutes."),
     el("p", { class: "panel-subheading" }, "Entrances and parking"),

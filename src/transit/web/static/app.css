@@ -1023,3 +1023,6 @@ details.month[open] > summary { color: var(--text); }
 .data-strip-number { font-family: var(--display); font-size: clamp(2rem, 8.5vw, 3.2rem); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .data-strip-label { font-weight: 600; }
 .data-strip-meta { color: var(--night-muted); font-size: 0.85rem; }
+
+/* Map legend: the ring drawn around bunched buses and streetcars. */
+.swatch-bunched { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #f08a3c; box-sizing: border-box; }

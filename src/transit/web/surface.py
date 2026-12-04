@@ -11,7 +11,7 @@ the age of its position report. Estimates are labelled as such and assume the sc
 pace from here.
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from transit.ttc.matching import M_PER_DEG_LAT, M_PER_DEG_LON, locate, pattern_index
 from transit.ttc.realtime import TORONTO
@@ -87,6 +87,74 @@ def _offset_at(pattern: dict, position: float) -> float:
     i = min(int(position), len(offsets) - 1)
     j = min(i + 1, len(offsets) - 1)
     return offsets[i] + (position - i) * (offsets[j] - offsets[i])
+
+
+# Bunching: two vehicles on the same route pattern closer together than BUNCH_SECONDS of
+# timetable, on a route scheduled at least BUNCH_MIN_HEADWAY apart this hour. Vehicles
+# within BUNCH_END_STOPS of either end of their pattern are left out, since buses wait
+# together at terminals; so are reports older than BUNCH_FRESH.
+BUNCH_SECONDS = 90
+BUNCH_MIN_HEADWAY = 360
+BUNCH_END_STOPS = 2
+BUNCH_FRESH = timedelta(minutes=2)
+
+
+def service_hour(now: datetime) -> tuple[date, int]:
+    """The GTFS service day and hour (4 to 27) of a moment in Toronto."""
+    local = now.astimezone(TORONTO)
+    if local.hour < 4:
+        return local.date() - timedelta(days=1), local.hour + 24
+    return local.date(), local.hour
+
+
+def scheduled_headways(conn, now: datetime) -> dict[tuple, float]:
+    """{(route, direction): seconds}: the median scheduled gap this service hour, from the
+    latest loaded service day on the same day of the week."""
+    day, hour = service_hour(now)
+    rows = conn.execute(
+        """SELECT route_id, direction_id,
+                  percentile_cont(0.5) WITHIN GROUP (ORDER BY scheduled_headway_seconds) AS h
+           FROM analytics.ttc_surface_scheduled
+           WHERE service_hour = %(hour)s AND service_date = (
+                 SELECT max(service_date) FROM analytics.ttc_surface_scheduled
+                 WHERE extract(isodow FROM service_date) = %(dow)s)
+           GROUP BY 1, 2""",
+        {"hour": hour, "dow": day.isoweekday()},
+    ).fetchall()
+    return {(r["route_id"], r["direction_id"]): float(r["h"]) for r in rows}
+
+
+def bunched(matched: list[dict], now: datetime, headways: dict[tuple, float]) -> list[dict]:
+    """Pairs of TTC vehicles running bunched now, closest first."""
+    by_pattern: dict = {}
+    for v in matched:
+        pattern = v["pattern"]
+        if not pattern or ":" in str(pattern["pattern_id"]) or now - v["reported_at"] > BUNCH_FRESH:
+            continue
+        last = len(pattern["offsets"]) - 1
+        if not BUNCH_END_STOPS <= v["position"] <= last - BUNCH_END_STOPS:
+            continue
+        at = _offset_at(pattern, v["position"])
+        by_pattern.setdefault(pattern["pattern_id"], []).append((at, v))
+    pairs = []
+    for found in by_pattern.values():
+        found.sort(key=lambda item: item[0])
+        for (behind_at, behind), (ahead_at, ahead) in zip(found, found[1:], strict=False):
+            pattern = ahead["pattern"]
+            scheduled = headways.get((ahead["route_id"], pattern["direction_id"]))
+            apart = ahead_at - behind_at
+            if scheduled is None or scheduled < BUNCH_MIN_HEADWAY or apart >= BUNCH_SECONDS:
+                continue
+            pairs.append(
+                {
+                    "route": ahead["route_id"],
+                    "towards": pattern["towards"],
+                    "vehicles": [ahead["vehicle_id"], behind["vehicle_id"]],
+                    "apart_seconds": round(apart),
+                    "scheduled_seconds": round(scheduled),
+                }
+            )
+    return sorted(pairs, key=lambda b: b["apart_seconds"])
 
 
 def typical_pace(conn, version: str) -> dict[tuple, float]:

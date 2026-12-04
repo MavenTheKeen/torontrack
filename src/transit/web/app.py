@@ -688,8 +688,22 @@ def create_app(
                 version = queries.feed_version(conn)
                 pace = slow.get(f"pace:{version}", lambda: surface.typical_pace(conn, version))
             except (psycopg.Error, queries.NotFound):
+                conn.rollback()
                 pace = {}  # Without a usual pace, vehicles move at the timetable's.
-            return surface.vehicles(matched(conn, now), now, pace)
+            try:
+                day, hour = surface.service_hour(now)
+                headways = slow.get(
+                    f"headways:{day.isoweekday()}:{hour}",
+                    lambda: surface.scheduled_headways(conn, now),
+                )
+            except psycopg.Error:  # Before the first dbt build.
+                conn.rollback()
+                headways = {}
+            found = matched(conn, now)
+            return {
+                **surface.vehicles(found, now, pace),
+                "bunched": surface.bunched(found, now, headways),
+            }
 
         return cached("vehicles", build, attribution=SURFACE_ATTRIBUTION, store=live)
 
