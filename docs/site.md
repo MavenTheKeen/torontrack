@@ -163,7 +163,7 @@ Victim Services Toronto, the Toronto Community Crisis Service and the 988 Suicid
 Helpline), with the nearest subway station when the location is known. Numbers are plain
 text: the site does not call or message anyone. During trip guidance the panel opens from
 the guidance bar. The entries were checked against ttc.ca and the services' own pages in
-October 2026 and are in `SAFETY_TTC` and `SAFETY_LINES` in `app.js`.
+October 2026 and are in `SAFETY_TTC` and `SAFETY_LINES` in `static/js/map-view.js`.
 
 The search finds stations (subway
 and regional), routes by number, stops by name or stop code, and addresses, places and

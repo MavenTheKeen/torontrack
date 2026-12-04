@@ -1,0 +1,566 @@
+"use strict";
+// Pipeline, events and findings pages.
+// One of the site's scripts, loaded in order by index.html; they share one scope.
+
+const HEALTH = {
+  ok: ["normal", "Healthy"],
+  delayed: ["delays", "Delayed"],
+  failing: ["no_service", "Failing"],
+};
+const CHECK_LABELS = {
+  feed_freshness: "Feeds published within the last 30 minutes",
+  required_fields_and_unique_stations: "Required fields present, no duplicate stations",
+  station_report_freshness: "Every station reported within the last 30 minutes",
+  station_status_coverage: "Every listed station has a status report",
+};
+const numberFmt = new Intl.NumberFormat("en-CA");
+
+function healthPill(status) {
+  const [css, label] = HEALTH[status] || HEALTH.failing;
+  return statusPill(css, label);
+}
+
+// Validation flags on the pipeline page (docs/ttc.md, Validation). Flagged records are kept.
+const FLAG_LABELS = {
+  identical_consecutive_arrival: "same predicted minute at neighbouring stations",
+  out_of_order_stop_sequence: "stops listed out of order",
+  feed_order_differs_from_line_order: "stops not in line order",
+  arrival_time_decreasing: "later station predicted earlier",
+  alert_effect_text_mismatch: "alert type disagrees with its text",
+  stale_feed_timestamp: "feed clock off",
+  missing_vehicle_label: "no train number",
+};
+
+function ageText(seconds) {
+  if (seconds === null || seconds === undefined) return "never";
+  if (seconds < 90) return `${seconds} s ago`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)} min ago`;
+  return `${Math.round(seconds / 3600)} h ago`;
+}
+
+function healthCard(title, status, ...body) {
+  return el("section", { class: "card" }, el("h3", { class: "with-link" }, title, healthPill(status)), body);
+}
+
+function checkDetail(check) {
+  const d = check.details || {};
+  if (check.check_name === "station_report_freshness") {
+    return `${numberFmt.format(d.stale_or_future_reports)} of ${numberFmt.format(d.observed_stations)} stale`;
+  }
+  if (check.check_name === "station_status_coverage") {
+    return `${numberFmt.format(d.observed_stations)} of ${numberFmt.format(d.metadata_stations)} reported`;
+  }
+  return null;
+}
+
+// The site's own availability: one square per day, from a check a minute through the
+// public address.
+function uptimeSection(up) {
+  if (!up || !up.available) return null;
+  const colour = (pct) => (pct >= 99.9 ? "var(--rel-1)" : pct >= 99 ? "var(--rel-2)" : pct >= 95 ? "var(--rel-3)" : pct >= 90 ? "var(--rel-4)" : "var(--rel-5)");
+  const day = (iso) => longDayFmt.format(new Date(`${iso}T12:00:00-05:00`));
+  const worst = up.days.filter((d) => d.down_minutes > 0).sort((a, b) => b.down_minutes - a.down_minutes).slice(0, 3);
+  return [
+    el("h2", {}, "This site"),
+    el("div", { class: "card" },
+      el("p", {}, el("strong", {}, `${up.pct}% available`), ` since ${day(up.since)}`),
+      el("div", { class: "uptime-strip", role: "img", "aria-label": `Availability by day: ${up.pct}% over ${up.days.length} days` },
+        up.days.map((d) => el("span", { class: "heat-cell", title: `${day(d.day)}: ${d.pct}%${d.down_minutes ? `, ${d.down_minutes} min unavailable` : ""}`, style: { background: colour(d.pct) } }))),
+      worst.length ? el("p", { class: "small" }, "Most time unavailable: ", worst.map((d) => `${day(d.day)} (${d.down_minutes} min)`).join(", "), ".") : null,
+      el("p", { class: "muted small" }, "One square per day, up to 90. A live data request is made through the public address once a minute; a failed request, or more than 3 minutes without one, counts as unavailable. Updates to the site restart it for about a minute.")),
+  ];
+}
+
+async function renderPipeline() {
+  const [data, uptime] = await Promise.all([api("/api/pipeline"), api("/api/uptime").catch(() => null)]);
+  const { ttc, bikeshare: bikes, dbt, data: volume } = data;
+  const drops = ttc.dropouts_today;
+  const latest = dbt.latest;
+  const dateOf = (iso) => (iso ? dayFmt.format(new Date(iso)) : "–");
+  return [
+    el("h1", { class: "with-link" }, "Pipeline status", healthPill(data.overall)),
+    el(
+      "p",
+      { class: "muted" },
+      "Health of the data pipelines behind this site, read from the records each step writes as it runs. ",
+      "Healthy means the last success is recent; delayed or failing means data on this site may be out of date.",
+    ),
+    uptimeSection(uptime && uptime.uptime),
+    el("h2", {}, "TTC realtime feeds"),
+    el("p", { class: "muted small" }, "Subway predictions and vehicle positions are polled every 10 seconds, alerts every 30."),
+    ttc.feeds.map((f) =>
+      healthCard(
+        f.label,
+        f.status,
+        el("p", {}, `Last update ${ageText(f.age_seconds)}`),
+        el(
+          "p",
+          { class: "muted small" },
+          `Last hour: ${numberFmt.format(f.last_hour.polls)} polls, ${f.last_hour.failed} failed · `,
+          `${numberFmt.format(f.last_hour.rejected)} ${f.last_hour.rejected === 1 ? "record" : "records"} rejected, ${numberFmt.format(f.last_hour.flagged)} flagged by validation`,
+        ),
+        f.last_hour.flag_reasons.length
+          ? el("p", { class: "muted small" }, `Flags: ${f.last_hour.flag_reasons.map((r) => `${FLAG_LABELS[r.issue] || r.issue} (${numberFmt.format(r.records)})`).join(", ")}. Flagged records are kept; see docs/ttc.md.`)
+          : null,
+      ),
+    ),
+    drops.snapshots
+      ? el(
+          "p",
+          {},
+          `Feed dropouts today: ${numberFmt.format(drops.dropouts)} of ${numberFmt.format(drops.snapshots)} train snapshots (${drops.pct}%) listed far fewer trains than the minutes before and were skipped, so they never blank this site.`,
+        )
+      : null,
+    el("h2", {}, "Bike Share"),
+    healthCard(
+      "Dock availability",
+      bikes.status,
+      el("p", {}, `Last collection ${ageText(bikes.age_seconds)} · runs every 15 minutes`),
+      el(
+        "p",
+        { class: "muted small" },
+        `${numberFmt.format(bikes.succeeded_24h)} collections in the last 24 hours of ${bikes.expected_24h} expected (under 90% marks this check delayed), ${bikes.failed_attempts_24h} failed attempts`,
+      ),
+      el(
+        "ul",
+        { class: "checks" },
+        bikes.quality_checks.map((c) =>
+          el(
+            "li",
+            {},
+            el("span", { class: c.passed ? "pass" : "fail", "aria-hidden": "true" }, c.passed ? "✓" : "✕"),
+            el(
+              "span",
+              {},
+              CHECK_LABELS[c.check_name] || c.check_name,
+              el("span", { class: "sr-only" }, c.passed ? " (passed)" : " (failed)"),
+              checkDetail(c) ? el("span", { class: "detail muted small" }, checkDetail(c)) : null,
+            ),
+          ),
+        ),
+      ),
+    ),
+    el("h2", {}, "Transformations"),
+    healthCard(
+      "dbt models and tests",
+      dbt.status,
+      el("p", {}, `Last successful build ${ageText(dbt.age_seconds)}`),
+      latest
+        ? el("p", { class: "muted small" }, `Latest build: ${latest.passed} passed, ${plural(latest.warned, "warning", "warnings")}, ${latest.failed} failed`)
+        : null,
+    ),
+    el("h2", {}, "Weather"),
+    healthCard(
+      "Environment Canada hourly observations",
+      data.weather.status,
+      el("p", {}, `Last load ${ageText(data.weather.age_seconds)} · runs hourly`),
+      el(
+        "p",
+        { class: "muted small" },
+        data.weather.latest_observation
+          ? `${numberFmt.format(data.weather.hours)} hours stored. Latest observation ${dayFmt.format(new Date(data.weather.latest_observation))}, ${ageText(data.weather.data_age_seconds)}. Environment Canada publishes each day once, the next morning, so up to ${Math.round(data.weather.data_ok_seconds / 3600)} hours is normal; older marks this check delayed.`
+          : "No observations loaded yet",
+      ),
+    ),
+    el("h2", {}, "TTC schedule"),
+    healthCard(
+      "Published timetable",
+      data.schedule.status,
+      el("p", {}, data.schedule.service_end ? `${data.schedule.expired ? "Ran out" : "Runs until"} ${shortDayFmt.format(new Date(`${data.schedule.service_end}T00:00:00Z`))}` : "No schedule loaded"),
+      el("p", { class: "muted small" }, `Last checked successfully ${ageText(data.schedule.age_seconds)} · checked daily`),
+      data.schedule.last_error ? el("p", { class: "muted small" }, `Latest refresh failed: ${data.schedule.last_error}`) : null,
+    ),
+    data.roads
+      ? [
+          el("h2", {}, "Road restrictions"),
+          healthCard(
+            "City of Toronto construction and closures",
+            data.roads.status,
+            el("p", {}, `Last load ${ageText(data.roads.age_seconds)} · runs every 10 minutes`),
+            el("p", { class: "muted small" }, `${numberFmt.format(data.roads.in_effect)} restrictions in effect today`),
+          ),
+        ]
+      : null,
+    data.food_inspections
+      ? [
+          el("h2", {}, "Food inspections"),
+          healthCard(
+            "City of Toronto DineSafe",
+            data.food_inspections.status,
+            el("p", {}, `Last load ${ageText(data.food_inspections.age_seconds)} · runs daily`),
+            el("p", { class: "muted small" }, `${numberFmt.format(data.food_inspections.premises)} premises. Latest inspection ${data.food_inspections.latest_inspection || "none loaded"}.`),
+          ),
+        ]
+      : null,
+    data.regional
+      ? [
+          el("h2", {}, "Regional trains"),
+          healthCard(
+            "Metrolinx live positions, delays and alerts",
+            data.regional.status,
+            el("p", {}, `Last successful poll ${ageText((data.regional.feeds.vehicles || {}).age_seconds)} · runs every 30 seconds`),
+            el("p", { class: "muted small" }, `${numberFmt.format(data.regional.live_trains)} trains reporting now. Alerts last loaded ${ageText((data.regional.feeds.alerts || {}).age_seconds)}, every 2 minutes.`),
+          ),
+        ]
+      : null,
+    data.official_delays
+      ? [
+          el("h2", {}, "TTC's official delay log"),
+          data.official_delays.log_reaches
+            ? el("p", {}, "Latest incident in TTC's published log: ", el("strong", {}, dayFmt.format(new Date(data.official_delays.log_reaches))))
+            : null,
+          el(
+            "p",
+            { class: "muted small" },
+            `Checked ${ageText(Math.round((Date.now() - new Date(data.official_delays.finished_at)) / 1000))} (${data.official_delays.status}). `,
+            "The city publishes each month a few weeks after it ends; this site's observed gaps are compared with it once the months overlap.",
+          ),
+        ]
+      : null,
+    el("h2", {}, "Data collected"),
+    el(
+      "dl",
+      { class: "card facts" },
+      el("dt", {}, "Subway history since"), el("dd", {}, dateOf(volume.ttc_since)),
+      el("dt", {}, "Train visits recorded"), el("dd", {}, numberFmt.format(volume.rows.ttc_train_visits ?? 0)),
+      el("dt", {}, "Gaps between trains measured"), el("dd", {}, numberFmt.format(volume.rows.ttc_headways ?? 0)),
+      el("dt", {}, "Bike Share history since"), el("dd", {}, dateOf(volume.bikeshare_since)),
+      el("dt", {}, "Dock readings recorded"), el("dd", {}, numberFmt.format(volume.rows.bikeshare_observations ?? 0)),
+      el("dt", {}, "Database size"), el("dd", {}, `${(volume.database_bytes / 1e6).toFixed(0)} MB`),
+      el("dt", {}, "Schema version"), el("dd", {}, (volume.schema_version || "–").replaceAll("_", " ")),
+    ),
+    el("p", { class: "muted small" }, "Row counts are PostgreSQL's planner estimates, refreshed as tables are analyzed. ", el("a", { href: "#/data" }, "Live data tracker")),
+  ];
+}
+
+// A periodic refresh must not throw away what the visitor is doing: typed search text,
+// focus, open panels and scroll position are carried over to the new content.
+function captureState() {
+  const active = document.activeElement;
+  const focused = active && main.contains(active) && active.id ? active : null;
+  return {
+    open: new Set([...main.querySelectorAll("details[data-key]")].filter((d) => d.open).map((d) => d.dataset.key)),
+    search: document.getElementById("station-search")?.value || "",
+    focusId: focused ? focused.id : null,
+    selection: focused && typeof focused.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null,
+    scroll: window.scrollY,
+    counts: new Map([...main.querySelectorAll("[data-count]")].map((n) => [n.dataset.count, [n.textContent, n.querySelector(".ring-fill")?.style.strokeDashoffset]])),
+    moves: new Map([...main.querySelectorAll("[data-move]")].map((n) => [n.dataset.move, n.style.top])),
+  };
+}
+
+function restoreState(state) {
+  for (const d of main.querySelectorAll("details[data-key]")) d.open = state.open.has(d.dataset.key);
+  const search = document.getElementById("station-search");
+  if (search && state.search) {
+    search.value = state.search;
+    search.dispatchEvent(new Event("input"));
+  }
+  const focused = state.focusId && document.getElementById(state.focusId);
+  if (focused) {
+    focused.focus({ preventScroll: true });
+    if (state.selection) focused.setSelectionRange(...state.selection);
+  }
+  window.scrollTo(0, state.scroll);
+  if (reduceMotion()) return;
+  for (const n of main.querySelectorAll("[data-count]")) {
+    const old = state.counts.get(n.dataset.count);
+    if (!old || old[0] === n.textContent) continue;
+    n.classList.add("tick");
+    const fill = n.querySelector(".ring-fill");
+    if (fill && old[1]) {
+      const to = fill.style.strokeDashoffset;
+      fill.style.strokeDashoffset = old[1];
+      requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.strokeDashoffset = to; }));
+    }
+  }
+  for (const n of main.querySelectorAll("[data-move]")) {
+    const old = state.moves.get(n.dataset.move);
+    if (!old || old === n.style.top) continue;
+    const to = n.style.top;
+    n.style.top = old;
+    n.classList.add("moved");
+    requestAnimationFrame(() => requestAnimationFrame(() => { n.style.top = to; }));
+  }
+}
+
+// ---- Events page ---------------------------------------------------------------------
+// What's on over the next 14 days (/api/agenda): a strip of days, then the chosen day's
+// events in time order. Arena and stadium events are highlighted with the station they
+// fill; exhibits and markets running most days are folded into "ongoing".
+const EVENT_FILTERS = [["all", "All"], ["concerts", "Concerts"], ["sports", "Sports"], ["arts", "Arts & theatre"], ["community", "Festivals & community"], ["free", "Free"]];
+const eventsState = { filter: "all" };
+const dayLongFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
+const dayShortFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "short" });
+const dayDateFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", month: "long", day: "numeric" });
+
+function dayName(iso, days) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (iso === days[0]) return { short: "Today", long: `Today, ${dayDateFmt.format(d)}` };
+  if (iso === days[1]) return { short: "Tmrw", long: `Tomorrow, ${dayDateFmt.format(d)}` };
+  return { short: dayShortFmt.format(d), long: dayLongFmt.format(d) };
+}
+
+function stationText(s) {
+  if (!s) return null;
+  return `${s.name}${s.kind === "regional" ? " (regional)" : ""}, ${s.walk_min} min walk`;
+}
+
+function eventTime(e) {
+  if (e.all_day) return "All day";
+  return e.time_tbd || !e.starts_at ? "Time TBA" : timeFmt.format(new Date(e.starts_at));
+}
+
+function agendaItem(e, categories) {
+  const crowd = e.major && e.station
+    ? `Expect crowds at ${e.station.name} ${e.time_tbd ? "around the event" : `before ${eventTime(e)}`} and when it ends.`
+    : null;
+  return el(
+    "li",
+    { class: `agenda-item${e.major ? " major" : ""}` },
+    el("p", { class: "agenda-time" }, eventTime(e), e.sessions > 1 ? el("span", { class: "muted small agenda-sessions" }, `${e.sessions} times`) : null),
+    el(
+      "div",
+      { class: "agenda-body" },
+      el("p", { class: "agenda-title" }, e.name),
+      el(
+        "p",
+        { class: "agenda-tags" },
+        el("span", { class: `tag cat-${e.category}` }, categories[e.category] || "Event"),
+        e.major ? el("span", { class: "tag major" }, "Major venue") : null,
+        e.free ? el("span", { class: "tag free" }, "Free") : null,
+        e.status ? el("span", { class: "tag warn" }, e.status === "postponed" ? "Postponed" : "Rescheduled") : null,
+      ),
+      el("p", { class: "muted small" }, [e.venue, stationText(e.station)].filter(Boolean).join(" · ")),
+      crowd ? el("p", { class: "agenda-crowd small" }, crowd) : null,
+      el(
+        "p",
+        { class: "agenda-actions" },
+        el("button", { type: "button", class: "button small", "data-event-go": e.id }, iconSvg("directions", { size: 16 }), "Get there"),
+        e.url ? el("a", { class: "linkish small", href: e.url, target: "_blank", rel: "noopener" }, e.source === "ticketmaster" ? "Tickets" : "Website") : null,
+      ),
+    ),
+  );
+}
+
+// Findings: what the collected data shows when sources are compared (transit.findings).
+const findingDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", month: "short", year: "numeric" });
+
+function arrivalMins(minutes, extra = null, key = null) {
+  const share = Math.max(0, Math.min(1, minutes / 10));
+  const fill = svgNode("circle", { class: "ring-fill", cx: 10, cy: 10, r: 7.5, pathLength: 1 });
+  fill.style.strokeDashoffset = (1 - share).toFixed(3); // Through the CSSOM: the CSP allows no style attributes.
+  return el("span", { class: `mins countdown${minutes === 0 ? " due" : ""}`, "data-count": key },
+    svgNode("svg", { class: "ring", viewBox: "0 0 20 20", "aria-hidden": "true" },
+      svgNode("circle", { class: "ring-track", cx: 10, cy: 10, r: 7.5 }), fill),
+    el("span", { class: "count" }, minutes === 0 ? "Due" : `${minutes} min`), extra);
+}
+
+function svgNode(name, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, name);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) node.setAttribute(k, v);
+  for (const child of children.flat()) if (child != null) node.append(child);
+  return node;
+}
+
+function niceMax(value) {
+  const step = 10 ** Math.floor(Math.log10(value || 1));
+  return Math.ceil(value / step) * step;
+}
+
+// A small chart for one finding: lines or vertical bars in SVG, or horizontal bars in HTML.
+function findingChart(c) {
+  const all = c.series.flatMap((s) => s.values).filter((v) => v != null);
+  const max = niceMax(Math.max(...all));
+  const legend = c.series.length > 1
+    ? el("ul", { class: "chart-legend" }, c.series.map((s, i) => el("li", { class: `series-${i}` }, s.name)))
+    : null;
+  if (c.kind === "hbars") {
+    return el("div", { class: "finding-chart" },
+      el("ul", { class: "hbars", "aria-label": c.y_label }, c.x.map((label, i) => {
+        const v = c.series[0].values[i];
+        return el("li", { style: { "--k": i } }, el("span", { class: "hbar-label" }, label),
+          el("span", { class: "hbar-track" }, hbarFill((100 * v) / max)),
+          el("span", { class: "hbar-value" }, numberFmt.format(v)));
+      })));
+  }
+  const W = 600, H = 280, L = 70, R = 10, T = 14, B = 58;
+  const x = (i) => L + ((W - L - R) * (i + 0.5)) / c.x.length;
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => svgNode("g", {},
+    svgNode("line", { x1: L, x2: W - R, y1: y(max * f), y2: y(max * f), class: "grid" }),
+    svgNode("text", { x: L - 6, y: y(max * f) + 4, "text-anchor": "end", class: "tick" }, numberFmt.format(Math.round(max * f)))));
+  const every = Math.ceil(c.x.length / 6);
+  const labels = c.x.map((label, i) => (i % every ? null : svgNode("text", { x: x(i), y: H - B + 24, "text-anchor": "middle", class: "tick" }, label)));
+  let marks;
+  if (c.kind === "bars") {
+    const width = ((W - L - R) / c.x.length) * 0.6;
+    marks = c.series[0].values.map((v, i) => (v == null ? null : svgNode("rect", { x: x(i) - width / 2, y: y(v), width, height: y(0) - y(v), class: "bar series-0" },
+      svgNode("title", {}, `${c.x[i]}: ${numberFmt.format(v)}`))));
+  } else {
+    marks = c.series.map((s, k) => {
+      const runs = [];
+      let run = [];
+      s.values.forEach((v, i) => {
+        if (v == null) { if (run.length) runs.push(run); run = []; } else run.push(`${x(i)},${y(v)}`);
+      });
+      if (run.length) runs.push(run);
+      return svgNode("g", { class: `series-${k}` },
+        runs.map((r) => svgNode("polyline", { points: r.join(" "), class: "line", pathLength: 1 })),
+        s.values.map((v, i) => (v == null ? null : svgNode("circle", { cx: x(i), cy: y(v), r: 3.5, class: "dot" }, svgNode("title", {}, `${s.name}, ${c.x[i]}: ${numberFmt.format(v)}`)))));
+    });
+  }
+  const svg = svgNode("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `${c.y_label} by ${c.x_label || "group"}` },
+    grid, labels, marks,
+    c.x_label ? svgNode("text", { x: (L + W - R) / 2, y: H - 6, "text-anchor": "middle", class: "axis-label" }, c.x_label) : null);
+  return el("div", { class: "finding-chart" }, el("p", { class: "muted small chart-y" }, c.y_label), svg, legend);
+}
+
+function hbarFill(percent) {
+  const bar = el("span", { class: "hbar", style: { width: `${percent}%` } });
+  bar.style.setProperty("--w", `${percent}%`);
+  return bar;
+}
+
+const findingsSeen = new Set(); // Drawn once per visit; a refresh does not replay them.
+
+const findingObserver = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => entries.forEach((e) => {
+      if (e.isIntersecting) {
+        e.target.classList.add("in-view");
+        findingObserver.unobserve(e.target);
+      }
+    }), { threshold: 0.6, rootMargin: "0px 0px -8% 0px" })
+  : null;
+
+function findingCard(f) {
+  const [first, last] = f.period.map((d) => findingDayFmt.format(new Date(`${String(d).slice(0, 10)}T00:00:00Z`)));
+  const card = el("article", { class: "card finding", id: f.id },
+    el("p", { class: "sheet-kicker" }, f.topic),
+    el("h2", {}, f.title),
+    el("p", {}, f.summary),
+    findingChart(f.chart),
+    el("details", { class: "finding-method" },
+      el("summary", {}, "How this was worked out"),
+      el("p", {}, f.method),
+      el("p", { class: "muted small" }, `${first} to ${last}. Sources: ${f.sources.join("; ")}.`)));
+  const chart = card.querySelector(".finding-chart") || card;
+  if (findingObserver && !findingsSeen.has(f.id)) {
+    findingsSeen.add(f.id);
+    findingObserver.observe(chart);
+  } else chart.classList.add("in-view");
+  return card;
+}
+
+async function renderFindings() {
+  const data = await api("/api/findings");
+  return [
+    el("h1", {}, "Findings"),
+    el("p", {}, "What the data collected here shows when the sources are put side by side: transit, Bike Share, weather and the city's open data. Each finding is recomputed from the stored data, with its method and period below it."),
+    data.findings.length ? data.findings.map(findingCard) : el("p", { class: "muted" }, "Findings appear once enough data has been collected."),
+  ];
+}
+
+async function renderEvents(dayParam) {
+  const data = await api("/api/agenda");
+  const { days, categories } = data;
+  const day = days.includes(dayParam) ? dayParam : days[0];
+  const f = eventsState.filter;
+  const shown = data.events.filter((e) => f === "all" || (f === "free" ? e.free === true : e.category === f));
+  const counts = new Map(days.map((d) => [d, { all: 0, major: 0 }]));
+  for (const e of shown) {
+    const c = counts.get(e.date);
+    if (!c || e.ongoing) continue;
+    c.all += 1;
+    if (e.major) c.major += 1;
+  }
+  const onDay = shown.filter((e) => e.date === day);
+  const timed = onDay.filter((e) => !e.ongoing);
+  const ongoing = onDay.filter((e) => e.ongoing);
+  const majorCount = timed.filter((e) => e.major).length;
+  const page = el(
+    "div",
+    { class: "events-page" },
+    el("h1", {}, "Events"),
+    el("p", { class: "muted" }, "What's on in Toronto over the next two weeks, and the station to get there."),
+    el(
+      "div",
+      { class: "event-filters", role: "group", "aria-label": "Show" },
+      EVENT_FILTERS.map(([key, label]) => el("button", { type: "button", class: "chip small", "aria-pressed": String(f === key), "data-event-filter": key }, label)),
+    ),
+    el(
+      "nav",
+      { class: "day-strip", "aria-label": "Days" },
+      days.map((d) => {
+        const c = counts.get(d);
+        const name = dayName(d, days);
+        return el(
+          "a",
+          { class: `day${c.major ? " has-major" : ""}`, href: `#/events/${d}`, "aria-current": d === day ? "date" : null },
+          el("span", { class: "day-name" }, name.short),
+          el("span", { class: "day-num" }, String(Number(d.slice(8)))),
+          // Read after the visible day, so a screen reader's name starts with what is shown.
+          el("span", { class: "sr-only" }, `, ${plural(c.all, "event", "events")}`),
+          el("span", { class: "day-dots", "aria-hidden": "true" }, Array.from({ length: Math.min(3, Math.ceil(c.all / 4)) }, () => el("i"))),
+        );
+      }),
+    ),
+    el("h2", { class: "agenda-day" }, dayName(day, days).long),
+    majorCount ? el("p", { class: "muted small" }, `${plural(majorCount, "event", "events")} at a major venue: stations nearby will be busy.`) : null,
+    timed.length
+      ? el("ol", { class: "agenda" }, timed.map((e) => agendaItem(e, categories)))
+      : el("p", { class: "muted" }, f === "all" ? "Nothing listed for this day yet." : "Nothing of this kind listed for this day."),
+    ongoing.length
+      ? el(
+          "details",
+          { class: "card ongoing", "data-key": "ongoing" },
+          el("summary", {}, plural(ongoing.length, "ongoing exhibit, market or program", "ongoing exhibits, markets and programs")),
+          el("ol", { class: "agenda" }, ongoing.map((e) => agendaItem(e, categories))),
+        )
+      : null,
+    el(
+      "p",
+      { class: "muted small" },
+      "Festivals and community events: City of Toronto festivals and events calendar, under the Open Government Licence – Toronto.",
+      data.sources.ticketmaster ? " Concerts, games and shows: Ticketmaster; tickets are sold on Ticketmaster." : "",
+      " Walking times are straight-line estimates.",
+    ),
+  );
+  page.addEventListener("click", (event) => {
+    const filter = event.target.closest("[data-event-filter]");
+    if (filter) {
+      eventsState.filter = filter.dataset.eventFilter;
+      route({ refresh: true });
+      return;
+    }
+    const go = event.target.closest("[data-event-go]");
+    if (go) {
+      const e = data.events.find((x) => x.id === go.dataset.eventGo);
+      if (!e) return;
+      // The map picks this up once its trip planner is ready (renderMap).
+      mapState.pendingTrip = { coord: [e.lon, e.lat], name: e.venue || e.name };
+      location.hash = "#/map";
+    }
+  });
+  return page;
+}
+
+function markCurrentNav(kind, id) {
+  for (const link of document.querySelectorAll("#line-nav a, nav.primary a, .tabs a")) {
+    const href = link.getAttribute("href");
+    const current = kind
+      ? (kind === "line" && href === `#/line/${id}`) || href === `#/${kind}` || (href === "#/explore" && EXPLORE_KINDS.has(kind))
+      : href === "#/";
+    if (current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+function skeleton() {
+  return el("div", { class: "skeleton", "aria-hidden": "true" },
+    el("div", { class: "sk-title" }), el("div", { class: "sk-line" }), el("div"), el("div"), el("div"));
+}
+
+// Swap in new content. Navigations cross-fade (View Transitions, where supported) and
+// stagger their sections in; periodic refreshes replace content without any motion.
+let heroFrom = null; // The badge a visitor clicked, which glides into the next page's heading.

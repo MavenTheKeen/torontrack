@@ -14,7 +14,7 @@ touching the rest:
 | --- | --- | --- |
 | Location source | `static/guidance.js` | Reports positions through one interface |
 | Guidance engine | `static/guidance.js` | Turns a trip and a position into the next instruction; no page or map code |
-| Guidance screen | `static/app.js` | Draws the instruction, follows the traveller on the map, live waits, alerts |
+| Guidance screen | `static/js/planner.js` | Draws the instruction, follows the traveller on the map, live waits, alerts |
 
 ### Location sources
 
@@ -41,7 +41,7 @@ Two sources exist:
 A native wrapper (for example Capacitor) can provide background location, which browsers
 do not allow: when the screen is off or another app is open, a web page stops receiving
 positions. To use it, implement the interface above around the native plugin and select
-it in `startGuidance` (`static/app.js`). The engine and the screen need no changes. The
+it in `startGuidance` (`static/js/planner.js`). The engine and the screen need no changes. The
 same applies to a fused location provider, or to a source that smooths raw GPS fixes.
 
 ### Engine

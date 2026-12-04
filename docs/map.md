@@ -157,7 +157,7 @@ standing still.
 
 ## Style
 
-The basemap style is defined in the page (`mapStyle` in `app.js`) rather than taken from a
+The basemap style is defined in the page (`mapStyle` in `static/js/map-layers.js`) rather than taken from a
 theme, with light and dark variants that follow the visitor's setting: muted land, water,
 parks, roads and buildings, and small neighbourhood and street labels, so the subway lines,
 trains and docks carry the colour. It uses the Protomaps v4 layer names (`earth`, `water`,

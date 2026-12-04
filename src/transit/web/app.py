@@ -445,7 +445,7 @@ def create_app(
         elif request.url.path.startswith("/static/"):
             # The site's own files are checked on every load (a 304 while unchanged), so a
             # deploy reaches visitors at once rather than after a browser's guessed
-            # freshness, which could pair an old app.js with a new API.
+            # freshness, which could pair old page scripts with a new API.
             response.headers["Cache-Control"] = "no-cache"
         return response
 

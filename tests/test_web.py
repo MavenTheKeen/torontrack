@@ -6,6 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -367,7 +368,7 @@ def test_health_and_page(client):
     assert page.status_code == 200
     assert "Toronto Transit Commission" in page.text
     assert "default-src 'self'" in page.headers["content-security-policy"]
-    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/js/boot.js").status_code == 200
 
 
 def wait(order, waited, next_in=None, platform="Southbound", route="1", direction=0):
@@ -608,9 +609,9 @@ def test_head_robots_and_favicon():
 
 def test_static_files_revalidate_and_libraries_are_cached():
     client = TestClient(create_app(Settings("postgresql://unused/db")))
-    own = client.get("/static/app.js")
+    own = client.get("/static/js/core.js")
     assert own.headers["cache-control"] == "no-cache"
-    again = client.get("/static/app.js", headers={"If-None-Match": own.headers["etag"]})
+    again = client.get("/static/js/core.js", headers={"If-None-Match": own.headers["etag"]})
     assert again.status_code == 304
     library = client.get("/static/vendor/pmtiles/pmtiles.js")
     assert library.headers["cache-control"] == "public, max-age=86400"
@@ -656,3 +657,22 @@ def test_page_views_count_known_pages_only(client, settings):
     assert added == {"map": 2, "wrapped": 1}
     views = {p["page"]: p["views"] for p in client.get("/api/data").json()["page_views"]["pages"]}
     assert views["map"] == after["map"]
+
+
+def test_page_scripts_load_in_order_and_are_cached_for_offline_use():
+    """The page's scripts (static/js) share one scope, so a name declared twice silently
+    replaces the first, as durationText once did; and each must be in the offline shell."""
+    static = Path(__file__).resolve().parents[1] / "src" / "transit" / "web" / "static"
+    page = (static / "index.html").read_text(encoding="utf-8")
+    listed = re.findall(r'<script src="/static/js/([\w-]+\.js)" defer>', page)
+    assert sorted(listed) == sorted(p.name for p in (static / "js").glob("*.js"))
+    assert listed[-1] == "boot.js"  # Starts the page, once everything is declared.
+    shell = (static / "sw.js").read_text(encoding="utf-8")
+    assert all(f'"/static/js/{name}"' in shell for name in listed)
+    names = []
+    for name in listed:
+        source = (static / "js" / name).read_text(encoding="utf-8")
+        assert source.startswith('"use strict";')
+        names += re.findall(r"^(?:async )?function (\w+)|^(?:const|let) (\w+)", source, re.M)
+    declared = [a or b for a, b in names]
+    assert sorted({n for n in declared if declared.count(n) > 1}) == []
