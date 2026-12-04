@@ -176,6 +176,24 @@ A line's page offers **Notify me**: the browser shows a notification when that l
 reported status changes and when it returns to normal, with no account
 ([alerts](alerts.md#notifications-for-visitors)).
 
+## Data tracker
+
+`#/data` counts everything the site holds, by source, live: what it collects (subway
+visits, bus and streetcar passages, Bike Share readings, feed polls), what it measures
+from that (gaps between vehicles), and the open datasets it loads. Counters climb between
+refreshes at each source's rate over the last 24 hours, and a chart shows records
+collected per day over 30 days. The Status page shows the running total at the top.
+
+## The year in data
+
+`#/wrapped` (`/api/wrapped`) gathers the year's highlights into cards: the most and least
+regular subway lines, the roughest day, delay hours and their top cause from TTC's log,
+scheduled bus trips never seen on the live feed, the station with the most elevator
+downtime, Bike Share trips and the busiest dock, 311 requests, food inspections, and the
+weather's range. A source with no data for the year leaves out its card. Until January
+15 the page shows the year just ended; the Status page links to it in December and early
+January.
+
 ## Pipeline status
 
 The pipeline page shows the health of every feed and job: when each last succeeded, how

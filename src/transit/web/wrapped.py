@@ -91,7 +91,7 @@ def worst_day(conn, year: int) -> dict | None:
         "id": "worst-day",
         "kicker": "Roughest day on the subway",
         "number": _day(row["service_date"]),
-        "text": f"Line {row['route_id']} had {row['long_gaps']} long gaps between trains",
+        "text": f"Line {row['route_id']} had {_fmt(row['long_gaps'])} long gaps between trains",
         "detail": "A long gap is over twice the scheduled one and at least 5 minutes over it.",
     }
 
