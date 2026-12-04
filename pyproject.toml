@@ -30,7 +30,7 @@ transit = "transit.cli:main"
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.6"]
-browser = ["playwright==1.65.2"]
+browser = ["playwright==1.65.2", "axe-playwright-python==0.1.9"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/transit"]

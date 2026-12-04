@@ -463,7 +463,7 @@ function airLine(air) {
 
 // The site's running total of records, ticking at the collection rate (renderData).
 function dataStrip(data) {
-  const since = data.collecting_since ? dayFmt.format(new Date(data.collecting_since)) : null;
+  const since = data.collecting_since ? new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Toronto" }).format(new Date(data.collecting_since)) : null;
   return el("a", { class: "data-strip", href: "#/data" },
     el("span", { class: "data-strip-number" }, tickingCount(data.total_rows, data.collected_per_day)),
     el("span", { class: "data-strip-label" }, "records of Toronto transit and city data, and counting"),
@@ -5589,9 +5589,11 @@ async function renderEvents(dayParam) {
         const name = dayName(d, days);
         return el(
           "a",
-          { class: `day${c.major ? " has-major" : ""}`, href: `#/events/${d}`, "aria-current": d === day ? "date" : null, "aria-label": `${name.long}: ${plural(c.all, "event", "events")}` },
+          { class: `day${c.major ? " has-major" : ""}`, href: `#/events/${d}`, "aria-current": d === day ? "date" : null },
           el("span", { class: "day-name" }, name.short),
           el("span", { class: "day-num" }, String(Number(d.slice(8)))),
+          // Read after the visible day, so a screen reader's name starts with what is shown.
+          el("span", { class: "sr-only" }, `, ${plural(c.all, "event", "events")}`),
           el("span", { class: "day-dots", "aria-hidden": "true" }, Array.from({ length: Math.min(3, Math.ceil(c.all / 4)) }, () => el("i"))),
         );
       }),
