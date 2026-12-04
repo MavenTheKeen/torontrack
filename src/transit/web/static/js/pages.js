@@ -326,7 +326,8 @@ function eventHome(e, ctx) {
   if (!trains || !trains.length) return null;
   const byLine = new Map();
   for (const t of trains) byLine.set(t.line, [...(byLine.get(t.line) || []), `${t.towards} ${timeFmt.format(new Date(t.last))}`]);
-  return `Last trains from ${s.name}: ${[...byLine].map(([line, list]) => `Line ${line} to ${list.join(", to ")}`).join("; ")}.`;
+  const text = `Last trains from ${s.name}: ${[...byLine].map(([line, list]) => `Line ${line} to ${list.join(", to ")}`).join("; ")}`;
+  return text.endsWith(".") ? text : `${text}.`; // Times end in "a.m." or "p.m." already.
 }
 
 // Today only: a line serving the event's station that is not running normally now.
