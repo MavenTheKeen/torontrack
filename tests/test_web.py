@@ -641,9 +641,18 @@ def test_wrapped_leaves_out_cards_without_data(client):
 
 
 @pytest.mark.integration
-def test_page_views_count_known_pages_only(client):
+def test_page_views_count_known_pages_only(client, settings):
+    def counts():
+        with connect(settings.database_url) as conn:
+            rows = conn.execute("SELECT page, sum(views) AS n FROM ops.page_views GROUP BY 1")
+            return {r["page"]: r["n"] for r in rows}
+
+    before = counts()  # Other tests may have opened pages already.
     for page in ("map", "map", "wrapped", "nope", "Map"):
         response = client.post("/api/view", json={"page": page})
         assert response.status_code == (422 if page == "Map" else 204)
-    views = client.get("/api/data").json()["page_views"]["pages"]
-    assert views == [{"page": "map", "views": 2}, {"page": "wrapped", "views": 1}]
+    after = counts()
+    added = {p: n - before.get(p, 0) for p, n in after.items() if n != before.get(p, 0)}
+    assert added == {"map": 2, "wrapped": 1}
+    views = {p["page"]: p["views"] for p in client.get("/api/data").json()["page_views"]["pages"]}
+    assert views["map"] == after["map"]
