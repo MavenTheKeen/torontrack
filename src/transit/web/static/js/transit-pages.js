@@ -932,7 +932,7 @@ function replayChart(data, gaps, colour) {
   }
   const cursor = svgNode("line", { class: "replay-cursor", x1: L, x2: L, y1: top - 10, y2: H - 18 });
   const svg = svgNode("svg", { viewBox: `0 0 ${W} ${H}`, class: "replay-svg", role: "img", "aria-label": `Time-distance chart of ${data.trains.length} trains` },
-    ticks.map((t) => [svgNode("line", { class: "replay-grid", x1: x(t), x2: x(t), y1: top - 6, y2: H - 18 }),
+    ticks.flatMap((t) => [svgNode("line", { class: "replay-grid", x1: x(t), x2: x(t), y1: top - 6, y2: H - 18 }),
       svgNode("text", { class: "replay-label", x: x(t), y: 12, "text-anchor": "middle" }, timeFmt.format(new Date(t * 1000)))]),
     data.stations.map((s, i) => svgNode("text", { class: "replay-label", x: L - 8, y: y(i) + 4, "text-anchor": "end" }, s.name)),
     gaps.map((g) => svgNode("line", { class: "replay-gap", x1: x(g.from), x2: x(g.to), y1: y(g.station), y2: y(g.station) },
