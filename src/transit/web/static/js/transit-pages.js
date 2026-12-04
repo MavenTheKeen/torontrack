@@ -227,14 +227,26 @@ function reliabilityColour(pct) {
   return pct >= 90 ? "var(--rel-1)" : pct >= 80 ? "var(--rel-2)" : pct >= 65 ? "var(--rel-3)" : pct >= 50 ? "var(--rel-4)" : "var(--rel-5)";
 }
 
+// Fewer measured gaps than this and a percentage is shown faded, with its count: one late
+// train in five gaps is 80%, which says little about the hour.
+const FEW_GAPS = 10;
+
+function thinNote(pct, compared) {
+  return pct != null && compared != null && compared < FEW_GAPS
+    ? el("span", { class: "muted small thin-note" }, ` from ${compared} ${compared === 1 ? "gap" : "gaps"}`)
+    : null;
+}
+
 function hourCells(hours, { week = false } = {}) {
   const by = new Map(hours.map((h) => [h.hour, h]));
   return HOURS_SHOWN.map((hour, k) => {
     const h = by.get(hour) || by.get(hour % 24);
     const pct = h ? (week ? h.week_regular_pct : h.today_headways ? h.today_regular_pct : null) : null;
     const colour = reliabilityColour(pct);
-    return el("span", { class: `heat-cell${colour ? "" : " empty"}`, style: { "--k": k, background: colour || "" },
-      title: pct == null ? `${hourName(hour)}: no trains measured` : `${hourName(hour)}: ${pct}% of gaps regular${h.today_delays ? `, ${h.today_delays} long gaps` : ""}` });
+    const compared = h ? (week ? h.week_compared : h.today_compared) : null;
+    const thin = pct != null && compared != null && compared < FEW_GAPS;
+    return el("span", { class: `heat-cell${colour ? "" : " empty"}${thin ? " thin" : ""}`, style: { "--k": k, background: colour || "" },
+      title: pct == null ? `${hourName(hour)}: no trains measured` : `${hourName(hour)}: ${pct}% of gaps regular${h.today_delays ? `, ${h.today_delays} long gaps` : ""}${thin ? ` (only ${compared} gaps measured)` : ""}` });
   });
 }
 
@@ -247,7 +259,8 @@ function reliabilityHeatmap(hourly) {
       ["5 a.m.", "9 a.m.", "1 p.m.", "5 p.m.", "9 p.m.", "1 a.m."].map((t) => el("span", {}, t)))),
     el("div", { class: "heat-legend" }, el("span", { class: "muted small" }, "Gaps regular:"),
       [["var(--rel-1)", "90%+"], ["var(--rel-2)", "80%"], ["var(--rel-3)", "65%"], ["var(--rel-4)", "50%"], ["var(--rel-5)", "less"]].map(([c, t]) =>
-        el("span", { class: "heat-key small" }, el("span", { class: "heat-cell", style: { background: c } }), t))));
+        el("span", { class: "heat-key small" }, el("span", { class: "heat-cell", style: { background: c } }), t)),
+      el("span", { class: "heat-key small" }, el("span", { class: "heat-cell thin", style: { background: "var(--rel-1)" } }), `faded: under ${FEW_GAPS} gaps`)));
 }
 
 function hourTable(hours) {
@@ -260,7 +273,7 @@ function hourTable(hours) {
       "tbody",
       {},
       hours.map((h) =>
-        el("tr", {}, el("th", { scope: "row" }, hourLabel(h.hour)), el("td", {}, meter(h.today_regular_pct)), el("td", {}, meter(h.week_regular_pct)), el("td", {}, h.today_delays)),
+        el("tr", {}, el("th", { scope: "row" }, hourLabel(h.hour)), el("td", {}, meter(h.today_regular_pct), thinNote(h.today_regular_pct, h.today_compared)), el("td", {}, meter(h.week_regular_pct), thinNote(h.week_regular_pct, h.week_compared)), el("td", {}, h.today_delays)),
       ),
     ),
  ));

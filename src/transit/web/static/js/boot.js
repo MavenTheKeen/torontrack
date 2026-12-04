@@ -257,6 +257,7 @@ async function route({ refresh = false } = {}) {
     } else {
       updated.textContent = `Updated ${timeFmt.format(new Date())}`;
       updated.classList.remove("warn");
+      showFreshness(kind, seq);
     }
   } catch (error) {
     clearTimeout(waiting);
@@ -275,6 +276,39 @@ async function route({ refresh = false } = {}) {
         : "Live data is unavailable right now. Retrying shortly.";
     main.replaceChildren(el("h1", {}, "Unavailable"), el("p", {}, why));
   }
+}
+
+// The source behind each page, as /api/pipeline reports it: [where, key, label]. The
+// header then says how old that data is, not when the page was fetched, and warns when
+// the source is behind. The map refreshes in place, so its header would go stale.
+const PAGE_SOURCES = {
+  home: ["ttc", "trips_subway", "Train times"],
+  line: ["ttc", "trips_subway", "Train times"],
+  station: ["ttc", "trips_subway", "Train times"],
+  stop: ["ttc", "trips_surface", "Arrival times"],
+  reliability: ["part", "dbt", "Figures"],
+  findings: ["part", "dbt", "Figures"],
+};
+
+async function showFreshness(kind, seq) {
+  const source = PAGE_SOURCES[kind || "home"];
+  if (!source) return;
+  let status;
+  try {
+    const response = await fetch("/api/pipeline", { headers: { Accept: "application/json" } });
+    if (!response.ok || response.headers.get("X-Torontrack-Saved-At")) return;
+    status = await response.json();
+  } catch {
+    return;
+  }
+  if (seq !== renderSeq) return;
+  const [where, key, label] = source;
+  const part = where === "ttc" ? (status.ttc?.feeds || []).find((f) => f.feed === key) : status[key];
+  if (!part || part.age_seconds === null || part.age_seconds === undefined) return;
+  const since = Math.max(0, Math.round((Date.now() - Date.parse(status.generated_at)) / 1000));
+  const behind = part.status !== "ok";
+  updated.textContent = `${label} ${ageText(part.age_seconds + since)}${behind ? " · behind" : ""}`;
+  updated.classList.toggle("warn", behind);
 }
 
 window.addEventListener("hashchange", () => {

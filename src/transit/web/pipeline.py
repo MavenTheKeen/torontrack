@@ -2,6 +2,7 @@
 and the dbt runner already write. Nothing here is estimated: every number is a count or
 timestamp recorded when the work happened."""
 
+import shutil
 from datetime import datetime, timedelta
 
 from transit.ttc.realtime import TORONTO
@@ -409,10 +410,33 @@ def data_volume(conn) -> dict:
     return {"rows": counts, **dict(since)}
 
 
-def database_health(conn) -> dict:
+# Share of the server's disk in use at which the database is reported delayed, then failing.
+# The database grows about 110 MB a day (December 2026), so 85% leaves weeks to act.
+DISK_DELAYED = 0.85
+DISK_FAILING = 0.92
+
+
+def disk_health(usage=None) -> dict:
+    """The server's disk, as the container sees it: its root file system is an overlay on
+    the same disk as the database volume."""
+    usage = usage or shutil.disk_usage("/")
+    used = usage.used / usage.total
+    status = "failing" if used >= DISK_FAILING else "delayed" if used >= DISK_DELAYED else "ok"
+    return {
+        "status": status,
+        "disk_used_share": round(used, 3),
+        "disk_free_gb": round(usage.free / 2**30, 1),
+        "problem": f"The server's disk is {used:.0%} full ({usage.free / 2**30:.0f} GB free): "
+        "clear Docker's build cache (docker builder prune) or add space (docs/deploy.md)."
+        if status != "ok"
+        else None,
+    }
+
+
+def database_health(conn, usage=None) -> dict:
     """Indexes left invalid, as an interrupted CREATE INDEX or REINDEX CONCURRENTLY leaves
     them: no query uses one, but every write still updates it. In December 2026 three such
-    copies of the subway table's indexes had grown to 4.8 GB unnoticed."""
+    copies of the subway table's indexes had grown to 4.8 GB unnoticed. Also the disk."""
     invalid = [
         r["name"]
         for r in conn.execute(
@@ -422,14 +446,20 @@ def database_health(conn) -> dict:
                WHERE NOT i.indisvalid ORDER BY 1"""
         )
     ]
-    return {
-        "status": "failing" if invalid else "ok",
-        "age_seconds": 0,
-        "invalid_indexes": invalid,
-        "problem": f"{len(invalid)} invalid indexes, such as {invalid[0]}: drop them with "
+    disk = disk_health(usage)
+    index_problem = (
+        f"{len(invalid)} invalid indexes, such as {invalid[0]}: drop them with "
         "DROP INDEX CONCURRENTLY (docs/deploy.md)."
         if invalid
-        else None,
+        else None
+    )
+    return {
+        "status": "failing" if invalid else disk["status"],
+        "age_seconds": 0,
+        "invalid_indexes": invalid,
+        "disk_used_share": disk["disk_used_share"],
+        "disk_free_gb": disk["disk_free_gb"],
+        "problem": " ".join(p for p in (index_problem, disk["problem"]) if p) or None,
     }
 
 

@@ -61,22 +61,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Encrypted copies of the dumps off the server; off until configured (docs/deploy.md,
-  # "Off-server backups"): add "offsite" to COMPOSE_PROFILES once secrets/rclone.conf
-  # has a crypt remote named offsite.
-  offsite:
-    image: docker.io/rclone/rclone:1.72.0@sha256:0eb18825ac9732c21c11d654007170572bbd495352bb6dbb624f18e4f462c496
-    profiles: [offsite]
-    entrypoint: ["sh", "/offsite.sh"]
-    environment:
-      OFFSITE_KEEP_DAYS: ${OFFSITE_KEEP_DAYS:-30}
-    volumes:
-      - ./deploy/offsite.sh:/offsite.sh:ro
-      - ./backups:/backups:ro
-      - ./secrets/rclone.conf:/config/rclone/rclone.conf:ro
-    depends_on: [backup]
-    restart: unless-stopped
-
 secrets:
   web_db_password:
     file: ./secrets/web_db_password

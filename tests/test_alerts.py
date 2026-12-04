@@ -124,3 +124,17 @@ def test_an_invalid_index_is_reported_as_a_database_problem(settings):
             raw.execute("DROP TABLE ops.index_probe")
     with connect(settings.database_url) as conn:
         assert status_page.database_health(conn)["status"] == "ok"
+
+
+def test_a_nearly_full_disk_is_reported_before_it_stops_the_database():
+    from collections import namedtuple
+
+    from transit.web import pipeline as status_page
+
+    usage = namedtuple("usage", "total used free")
+    gb = 2**30
+    assert status_page.disk_health(usage(100 * gb, 47 * gb, 53 * gb))["status"] == "ok"
+    delayed = status_page.disk_health(usage(100 * gb, 86 * gb, 14 * gb))
+    assert delayed["status"] == "delayed"
+    assert "86% full (14 GB free)" in delayed["problem"]
+    assert status_page.disk_health(usage(100 * gb, 95 * gb, 5 * gb))["status"] == "failing"

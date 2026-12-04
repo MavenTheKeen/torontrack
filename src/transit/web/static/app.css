@@ -985,6 +985,7 @@ details.month[open] > summary { color: var(--text); }
 .heatmap-row, .heatmap-axis { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: center; }
 .heat-strip { display: grid; grid-template-columns: repeat(21, 1fr); gap: 3px; }
 .heat-cell { display: block; height: 22px; border-radius: 2px; background: var(--surface-2); }
+.heat-cell.thin { opacity: 0.4; }
 .heat-cell.empty { background: repeating-linear-gradient(135deg, var(--surface-2) 0 4px, transparent 4px 7px); }
 .uptime-strip { display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; margin: 10px 0; max-width: 620px; }
 .uptime-strip .heat-cell { height: 18px; }

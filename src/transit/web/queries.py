@@ -914,6 +914,9 @@ def reliability(conn, now: datetime) -> dict:
                 "today_regular_pct": pct(r["today_regular"], r["today_compared"]),
                 "today_delays": delays.get((r["route_id"], r["service_hour"]), [0, 0])[0],
                 "today_headways": r["today_n"],
+                # Gaps each percentage is based on, so the page can mark thin ones.
+                "today_compared": None if r["today_compared"] is None else int(r["today_compared"]),
+                "week_compared": None if r["week_compared"] is None else int(r["week_compared"]),
                 "week_regular_pct": pct(r["week_regular"], r["week_compared"]),
                 "week_delays": delays.get((r["route_id"], r["service_hour"]), [0, 0])[1],
                 "week_median_headway_seconds": r["week_median"],
