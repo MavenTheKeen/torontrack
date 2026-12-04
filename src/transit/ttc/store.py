@@ -217,6 +217,7 @@ def _normalize_trips(conn, raw, snapshot, stops):
                 "newer": newer,
                 "relisted": relisted,
                 "predicted_arrival": p["predicted_arrival"],
+                "lead": (p["predicted_arrival"] - seen_at).total_seconds(),
                 "snapshot_id": snapshot_id,
                 "trip_id": p["trip_id"],
             }
@@ -239,6 +240,16 @@ def _normalize_trips(conn, raw, snapshot, stops):
                  last_snapshot_id = CASE WHEN %(newer)s
                    THEN %(snapshot_id)s ELSE last_snapshot_id END,
                  last_trip_id = CASE WHEN %(newer)s THEN %(trip_id)s ELSE last_trip_id END,
+                 -- The countdown when the train was first 10, 5 and 2 minutes away.
+                 countdown_10 = CASE WHEN countdown_10 IS NULL AND %(newer)s
+                   AND %(lead)s > 540 AND %(lead)s <= 600
+                   THEN %(predicted_arrival)s ELSE countdown_10 END,
+                 countdown_5 = CASE WHEN countdown_5 IS NULL AND %(newer)s
+                   AND %(lead)s > 240 AND %(lead)s <= 300
+                   THEN %(predicted_arrival)s ELSE countdown_5 END,
+                 countdown_2 = CASE WHEN countdown_2 IS NULL AND %(newer)s
+                   AND %(lead)s > 60 AND %(lead)s <= 120
+                   THEN %(predicted_arrival)s ELSE countdown_2 END,
                  passed_at = CASE WHEN %(relisted)s THEN NULL ELSE passed_at END,
                  last_seen_at = greatest(last_seen_at, %(seen)s)
                WHERE event_id = %(event_id)s""",

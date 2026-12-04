@@ -303,3 +303,18 @@ def test_predictions_and_positions_are_polled_more_often_than_alerts():
     assert collector.due_feeds(10, last, 30, 10) == ["trips_subway", "vehicles"]
     assert collector.due_feeds(5, last, 30, 10) == []
     assert collector.due_feeds(30, last, 30, 10) == list(REALTIME_FEEDS)
+
+
+def test_the_countdown_is_kept_when_the_train_is_first_10_5_and_2_minutes_away(conn):
+    # (seconds after T0, seconds until the predicted arrival)
+    for at, lead in [(0, 700), (130, 580), (430, 290), (450, 280), (640, 100)]:
+        when = T0 + timedelta(seconds=at)
+        payload = trip_feed(
+            when, [{"trip_id": "1", "route_id": "1", "stops": [("13807", 4, lead)]}]
+        )
+        ingest(conn, "trips_subway", payload, when)
+    event = conn.execute("SELECT * FROM normalized.ttc_train_stop_events").fetchone()
+    assert event["countdown_10"] == T0 + timedelta(seconds=710)
+    assert event["countdown_5"] == T0 + timedelta(seconds=720)  # The first at 4 to 5 minutes.
+    assert event["countdown_2"] == T0 + timedelta(seconds=740)
+    assert event["predicted_arrival"] == T0 + timedelta(seconds=740)

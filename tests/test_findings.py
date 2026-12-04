@@ -119,3 +119,18 @@ def test_event_crowds_compares_event_evenings_once_there_are_enough():
         findings.event_crowds(FakeConn([row(True, 4, 330, 0.08), row(False, 40, 240, 0.03)]))
         is None
     )
+
+
+def test_countdown_accuracy_needs_enough_arrivals_at_each_lead():
+    day = date(2026, 12, 5)
+
+    def row(lead, within, late=0.2, samples=5000):
+        return {"lead": lead, "samples": samples, "within_minute": within, "late": late,
+                "median_off": 30, "first": day, "last": date(2026, 12, 20)}  # fmt: skip
+
+    found = findings.countdown_accuracy(FakeConn([row(10, 0.55), row(5, 0.78), row(2, 0.93)]))
+    assert found["title"].endswith("within a minute of that 78% of the time")
+    assert found["chart"]["series"][0]["values"] == [55, 78, 93]
+    assert "15,000 subway arrivals" in found["summary"]
+    few = [row(10, 0.55), row(5, 0.78, samples=200), row(2, 0.93)]
+    assert findings.countdown_accuracy(FakeConn(few)) is None

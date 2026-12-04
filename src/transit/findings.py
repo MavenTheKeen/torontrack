@@ -550,6 +550,73 @@ def event_crowds(conn) -> dict | None:
     }
 
 
+COUNTDOWN_LEADS = (10, 5, 2)
+COUNTDOWN_MIN_SAMPLES = 1000
+
+
+def countdown_accuracy(conn) -> dict | None:
+    """How close TTC's subway countdown was to the arrival, 10, 5 and 2 minutes ahead."""
+    rows = conn.execute(
+        """SELECT v.lead, count(*) AS samples,
+                  avg((abs(extract(epoch FROM e.predicted_arrival - v.said)) <= 60)::int)
+                    AS within_minute,
+                  avg((e.predicted_arrival - v.said > interval '60 seconds')::int) AS late,
+                  percentile_cont(0.5) WITHIN GROUP
+                    (ORDER BY abs(extract(epoch FROM e.predicted_arrival - v.said))) AS median_off,
+                  min(e.service_date) AS first, max(e.service_date) AS last
+           FROM normalized.ttc_train_stop_events e
+           CROSS JOIN LATERAL (VALUES (10, e.countdown_10), (5, e.countdown_5),
+                                      (2, e.countdown_2)) AS v (lead, said)
+           WHERE v.said IS NOT NULL AND e.passed_at IS NOT NULL
+             AND e.service_date >= current_date - 28
+           GROUP BY v.lead"""
+    ).fetchall()
+    by = {r["lead"]: r for r in rows}
+    if any(by.get(n) is None or by[n]["samples"] < COUNTDOWN_MIN_SAMPLES for n in COUNTDOWN_LEADS):
+        return None
+    five = by[5]
+    return {
+        "id": "countdown-accuracy",
+        "numbers": {
+            f"within_minute_{n}": round(float(by[n]["within_minute"]), 3) for n in COUNTDOWN_LEADS
+        },
+        "topic": "Subway",
+        "title": (
+            f"When the countdown says 5 minutes, the train comes within a minute of that "
+            f"{_pct(float(five['within_minute']))}% of the time"
+        ),
+        "summary": (
+            f"Across {sum(by[n]['samples'] for n in COUNTDOWN_LEADS):,} subway arrivals, "
+            f"TTC's countdown was within a minute of the arrival "
+            f"{_pct(float(by[10]['within_minute']))}% of the time at 10 minutes out, "
+            f"{_pct(float(five['within_minute']))}% at 5 and "
+            f"{_pct(float(by[2]['within_minute']))}% at 2. When it was off at 5 minutes, "
+            f"the train was more often late than early: {_pct(float(five['late']))}% of "
+            f"trains came over a minute later than the 5-minute countdown said."
+        ),
+        "chart": {
+            "kind": "bars",
+            "x": [f"{n} min out" for n in COUNTDOWN_LEADS],
+            "y_label": "Arrived within a minute of the countdown (%)",
+            "series": [
+                {
+                    "name": "Within a minute (%)",
+                    "values": [_pct(float(by[n]["within_minute"])) for n in COUNTDOWN_LEADS],
+                }
+            ],
+        },
+        "method": (
+            "For each subway train and platform, the site keeps the prediction from the first "
+            "feed update in which the train was 9 to 10, 4 to 5 and 1 to 2 minutes away, and "
+            "compares it with the final prediction of a visit the train completed, which is "
+            "when it reached the platform. The last 28 days; at least "
+            f"{COUNTDOWN_MIN_SAMPLES:,} arrivals at each lead."
+        ),
+        "period": [min(r["first"] for r in rows), max(r["last"] for r in rows)],
+        "sources": ["TTC GTFS-realtime predictions"],
+    }
+
+
 def all_findings(conn, today: date) -> list[dict]:
     found = []
     for build in (
@@ -561,6 +628,7 @@ def all_findings(conn, today: date) -> list[dict]:
         lambda: food_age(conn, today),
         lambda: ghost_routes(conn),
         lambda: event_crowds(conn),
+        lambda: countdown_accuracy(conn),
     ):
         try:
             result = build()
