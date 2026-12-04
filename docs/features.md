@@ -182,7 +182,14 @@ reported status changes and when it returns to normal, with no account
 visits, bus and streetcar passages, Bike Share readings, feed polls), what it measures
 from that (gaps between vehicles), and the open datasets it loads. Counters climb between
 refreshes at each source's rate over the last 24 hours, and a chart shows records
-collected per day over 30 days. The Status page shows the running total at the top.
+collected per day over 30 days, and page views by page over 30 days (counted by page
+name and day only). The Status page shows the running total at the top.
+
+## Explore
+
+`#/explore`, the fifth tab, lists every page past the live status: the four map modes,
+the reliability views, Findings, the year in data, the data tracker, pipeline status,
+My street and events. Pages reached from it keep the tab marked.
 
 ## The year in data
 

@@ -5641,7 +5641,9 @@ async function renderEvents(dayParam) {
 function markCurrentNav(kind, id) {
   for (const link of document.querySelectorAll("#line-nav a, nav.primary a, .tabs a")) {
     const href = link.getAttribute("href");
-    const current = kind ? (kind === "line" && href === `#/line/${id}`) || href === `#/${kind}` : href === "#/";
+    const current = kind
+      ? (kind === "line" && href === `#/line/${id}`) || href === `#/${kind}` || (href === "#/explore" && EXPLORE_KINDS.has(kind))
+      : href === "#/";
     if (current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
@@ -5730,6 +5732,8 @@ setInterval(() => {
   }
 }, 1000);
 
+const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "Explore" };
+
 async function renderData() {
   const data = await api("/api/data");
   const collectedPerDay = data.collected_per_day;
@@ -5762,6 +5766,11 @@ async function renderData() {
       }),
       el("p", { class: "muted small" }, "Toronto days. Today is still filling. A dip is a day the collector was down or the agency's feed was."),
     ] : null,
+    data.page_views && data.page_views.pages.length ? [
+      el("h2", {}, `Page views, last ${data.page_views.days} days`),
+      el("p", { class: "muted small" }, "Counted by page name and day only: no cookies, no addresses, nothing about who visited. Refreshes are not counted."),
+      el("ol", { class: "gaps" }, data.page_views.pages.map((p) => el("li", {}, el("strong", { class: "mins" }, numberFmt.format(p.views)), el("span", {}, PAGE_NAMES[p.page] || p.page)))),
+    ] : null,
     el("p", { class: "muted small" }, "Live counts are PostgreSQL's running row counts, so they are close but not exact. Bike Share trips and 311 requests are the records the City's files describe, not table rows. ", el("a", { href: "#/pipeline" }, "Pipeline status")),
   ];
 }
@@ -5790,6 +5799,66 @@ function wrappedStrip() {
   if (!show) return null;
   const year = now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1;
   return el("a", { class: "wrapped-strip", href: "#/wrapped" }, el("strong", {}, `Toronto transit in ${year}`), el("span", {}, "The year in data →"));
+}
+
+// Explore (#/explore): every part of the site past the four main tabs, in one place.
+// Map entries open the map in their mode.
+const EXPLORE = [
+  ["Maps", [
+    ["#/map", "transit", "Transit map", "Trains, buses and streetcars where they are now, with bunched buses ringed, Bike Share docks and elevator outages."],
+    ["#/map", "food", "Food map", "Places to eat with their latest DineSafe inspection, how long they have been licensed, and notable places."],
+    ["#/map", "city", "City map", "Drop-in skating and swimming, beach water quality, CaféTO patios and today's events."],
+    ["#/map", "weather", "Weather map", "Rain and snow for the next 12 hours, the radar for the past hour, wind and air quality."],
+  ]],
+  ["Reliability", [
+    ["#/reliability", null, "Today", "How regularly trains came on each line, hour by hour, and elevator outages."],
+    ["#/reliability/report", null, "Long-term report", "Reliability since collection began, compared with TTC's own delay log."],
+    ["#/reliability/card", null, "Monthly report card", "A grade for each month of subway, bus and elevator service."],
+  ]],
+  ["The data", [
+    ["#/findings", null, "Findings", "Sources compared: Bike Share and rain, snow and subway delays, potholes, beaches, ghost buses."],
+    ["#/wrapped", null, "The year in data", "This year's highlights, from the most regular line to the busiest Bike Share dock."],
+    ["#/data", null, "Data tracker", "Every record the site holds, by source, counted live."],
+    ["#/pipeline", null, "Pipeline status", "Whether each feed and load is running, and the open data downloads."],
+  ]],
+  ["Around you", [
+    ["#/map", "transit", "My street", "Search an address on the map for its garbage day, road work, 311 requests and last winter's snow complaints."],
+    ["#/events", null, "Events", "Festivals, concerts and games this week, and which stations they will crowd."],
+  ]],
+];
+
+function renderExplore() {
+  return [
+    el("h1", {}, "Explore"),
+    el("p", { class: "muted" }, "Everything on Torontrack beyond the live status."),
+    EXPLORE.map(([group, items]) => [
+      el("h2", {}, group),
+      el("ul", { class: "explore-list" }, items.map(([href, mapKind, title, text]) => {
+        const link = el("a", { href, class: "explore-item" }, el("strong", {}, title), el("span", { class: "muted small" }, text));
+        if (mapKind) link.addEventListener("click", () => {
+          mapState.kind = mapKind;
+          try {
+            localStorage.setItem(MAP_KIND_KEY, mapKind);
+          } catch {
+            /* Storage off: the map still opens in this mode for this visit. */
+          }
+        });
+        return el("li", {}, link);
+      })),
+    ]),
+  ];
+}
+
+// Pages reached from Explore keep its tab marked.
+const EXPLORE_KINDS = new Set(["explore", "findings", "wrapped", "data", "pipeline"]);
+
+// One count per page opened, by page name only (ops.page_views); refreshes are not views.
+const COUNTED = new Set(["map", "line", "station", "stop", "reliability", "findings", "events", "pipeline", "data", "wrapped", "explore"]);
+
+function countView(kind) {
+  const page = COUNTED.has(kind) ? kind : !kind ? "status" : null;
+  if (!page) return;
+  fetch("/api/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page }), keepalive: true }).catch(() => {});
 }
 
 async function route({ refresh = false } = {}) {
@@ -5824,6 +5893,7 @@ async function route({ refresh = false } = {}) {
     else if (kind === "pipeline") content = await renderPipeline();
     else if (kind === "data") content = await renderData();
     else if (kind === "wrapped") content = await renderWrapped();
+    else if (kind === "explore") content = renderExplore();
     else if (kind === "events") content = await renderEvents(id);
     else if (kind === "findings") content = await renderFindings();
     else content = await renderHome();
@@ -5836,6 +5906,7 @@ async function route({ refresh = false } = {}) {
     show(content, { refresh });
     if (state) restoreState(state);
     markCurrentNav(kind, id);
+    if (!refresh && !at) countView(kind);
     if (at) {
       updated.textContent = `Offline · data from ${at}`;
       updated.classList.add("warn");

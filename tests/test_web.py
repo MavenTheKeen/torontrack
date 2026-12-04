@@ -638,3 +638,12 @@ def test_wrapped_leaves_out_cards_without_data(client):
     assert ids[0] == "records" and "bike-trips" not in ids  # No published trips loaded.
     assert all({"kicker", "number", "text"} <= set(c) for c in body["cards"])
     assert client.get("/api/wrapped", params={"year": 1999}).status_code == 404
+
+
+@pytest.mark.integration
+def test_page_views_count_known_pages_only(client):
+    for page in ("map", "map", "wrapped", "nope", "Map"):
+        response = client.post("/api/view", json={"page": page})
+        assert response.status_code == (422 if page == "Map" else 204)
+    views = client.get("/api/data").json()["page_views"]["pages"]
+    assert views == [{"page": "map", "views": 2}, {"page": "wrapped", "views": 1}]

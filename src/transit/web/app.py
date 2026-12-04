@@ -217,6 +217,10 @@ class PushKeys(BaseModel):
     auth: str = Field(max_length=60)
 
 
+class PageView(BaseModel):
+    page: str = Field(pattern=r"^[a-z]{1,20}$")
+
+
 class PushSubscription(BaseModel):
     """A browser's push subscription and the lines it wants to hear about. `commute` is a
     weekday time ("07:45") for the commute check, or "" to turn it off."""
@@ -1214,6 +1218,23 @@ def create_app(
         minute = push_call("SELECT push.commute(%s) AS result", (endpoint,))
         return None if minute is None else f"{minute // 60:02d}:{minute % 60:02d}"
 
+    # Pages the site has; anything else is not counted.
+    counted_pages = {
+        "status", "map", "line", "station", "stop", "reliability", "findings", "events",
+        "pipeline", "data", "wrapped", "explore",
+    }  # fmt: skip
+
+    @app.post("/api/view", status_code=204)
+    def page_view(body: PageView):
+        """One view of a page, added to that page's count for the day (ops.page_views).
+        Nothing about the visitor is kept."""
+        if body.page in counted_pages:
+            try:
+                push_call("SELECT ops.count_page_view(%s) AS result", (body.page,))
+            except psycopg.Error:
+                pass  # Counting must never break a page.
+        return Response(status_code=204)
+
     @app.post("/api/push")
     def push_subscription(request: Request, body: PushSubscription):
         """Browser notifications (transit.push). With `lines`, set the lines this
@@ -1319,7 +1340,13 @@ def create_app(
                 lambda: with_conn(lambda c: pipeline.data_growth(c, clock())),
                 background=True,
             )
-            return pipeline.data_tracker(pipeline.data_totals(conn), growth, now)
+            tracker = pipeline.data_tracker(pipeline.data_totals(conn), growth, now)
+            try:
+                with conn.transaction():
+                    tracker["page_views"] = pipeline.page_views(conn, now)
+            except psycopg.Error:  # Before the migration that adds the counts.
+                tracker["page_views"] = None
+            return tracker
 
         return cached("data", build)
 

@@ -541,6 +541,21 @@ def data_growth(conn, now: datetime) -> dict:
     return {"days": days, "daily": daily, "per_day": per_day, "summed": summed}
 
 
+def page_views(conn, now: datetime, days: int = 30) -> dict:
+    """Views by page over the last `days` Toronto days (ops.page_views)."""
+    today = now.astimezone(TORONTO).date()
+    rows = conn.execute(
+        """SELECT page, sum(views)::int AS views, min(day) AS first
+           FROM ops.page_views WHERE day > %s GROUP BY 1 ORDER BY 2 DESC, 1""",
+        (today - timedelta(days=days),),
+    ).fetchall()
+    return {
+        "days": days,
+        "since": min((r["first"] for r in rows), default=None),
+        "pages": [{"page": r["page"], "views": r["views"]} for r in rows],
+    }
+
+
 def data_tracker(totals: dict, growth: dict, now: datetime) -> dict:
     sources = []
     for key, label, group, _, _ in TRACKED:

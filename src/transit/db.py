@@ -97,3 +97,8 @@ def ensure_readonly_role(database_url, role: str, password: str):
         # Notification subscriptions: the functions only, never the tables behind them.
         conn.execute(sql.SQL("GRANT USAGE ON SCHEMA push TO {}").format(name))
         conn.execute(sql.SQL("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA push TO {}").format(name))
+        # Page view counts: one function, which only adds one to a page's daily count.
+        if conn.execute("SELECT to_regprocedure('ops.count_page_view(text)') AS f").fetchone()["f"]:
+            conn.execute(
+                sql.SQL("GRANT EXECUTE ON FUNCTION ops.count_page_view(text) TO {}").format(name)
+            )

@@ -1046,3 +1046,8 @@ details.month[open] > summary { color: var(--text); }
 .wrapped-detail { color: var(--night-muted); font-size: 0.82rem; margin-top: 4px !important; }
 .wrapped-strip { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: -4px 0 14px; padding: 12px 16px; border-radius: 12px; border: 2px solid var(--line); color: var(--text); text-decoration: none; }
 .wrapped-strip span { color: var(--muted); font-weight: 600; }
+
+/* Explore (#/explore). */
+.explore-list { list-style: none; padding: 0; margin: 8px 0 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; }
+.explore-item { display: flex; flex-direction: column; gap: 4px; height: 100%; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; }
+.explore-item:hover, .explore-item:focus-visible { border-color: var(--line); }

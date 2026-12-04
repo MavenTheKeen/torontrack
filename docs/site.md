@@ -183,9 +183,14 @@ appears. "Near me" also lists the closest stops.
   per sliding minute, then returns 429 with `Retry-After`. Trip plans (`/api/plan`) have
   their own, lower limit ([trip planner](planner.md)).
 - A strict Content Security Policy allows only same-origin scripts, styles and requests.
-  The page has no cookies, analytics or third-party resources, and renders API text with
-  `textContent` only. The one thing a visitor can have stored on the server is a
-  notification subscription they asked for.
+  The page has no cookies, analytics service or third-party resources, and renders API
+  text with `textContent` only. The one thing a visitor can have stored on the server is
+  a notification subscription they asked for.
+- Page views are counted by page name and Toronto day only (`POST /api/view`, stored in
+  `ops.page_views` through `ops.count_page_view`, the one function the site's login may
+  call to write there). No address, cookie, time of day or anything else about the
+  visitor is kept, and the counts are public on the data tracker. A page refresh is not
+  counted.
 
 ## Accessibility
 
