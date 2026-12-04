@@ -36,6 +36,7 @@ LABELS = {
     "roads": "Road restrictions load",
     "schedule": "TTC schedule",
     "food_inspections": "Food inspections load",
+    "database": "Database",
 }
 
 
@@ -58,6 +59,7 @@ def components(conn, now: datetime) -> dict[str, dict]:
     found["weather"] = status["weather"]
     found["roads"] = status["roads"]
     found["schedule"] = status["schedule"]
+    found["database"] = status["database"]
     if "food_inspections" in status:
         found["food_inspections"] = status["food_inspections"]
     return found
@@ -106,7 +108,9 @@ def evaluate(conn, now: datetime) -> list[dict]:
                     "component": name,
                     "status": status,
                     "title": f"{label}: {status}",
-                    "message": f"{label} is {status}: {last} (expected every "
+                    "message": f"{label}: {part['problem']}"
+                    if part.get("problem")
+                    else f"{label} is {status}: {last} (expected every "
                     f"{_duration(LIMITS[name])} or less).",
                 }
             )
@@ -116,7 +120,8 @@ def evaluate(conn, now: datetime) -> list[dict]:
                     "component": name,
                     "status": "ok",
                     "title": f"{label}: recovered",
-                    "message": f"{label} is healthy again ({last}).",
+                    "message": f"{label} is healthy again"
+                    + ("." if "problem" in part else f" ({last})."),
                 }
             )
     return due

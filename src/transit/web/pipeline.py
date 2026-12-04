@@ -409,6 +409,30 @@ def data_volume(conn) -> dict:
     return {"rows": counts, **dict(since)}
 
 
+def database_health(conn) -> dict:
+    """Indexes left invalid, as an interrupted CREATE INDEX or REINDEX CONCURRENTLY leaves
+    them: no query uses one, but every write still updates it. In December 2026 three such
+    copies of the subway table's indexes had grown to 4.8 GB unnoticed."""
+    invalid = [
+        r["name"]
+        for r in conn.execute(
+            """SELECT n.nspname || '.' || c.relname AS name
+               FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE NOT i.indisvalid ORDER BY 1"""
+        )
+    ]
+    return {
+        "status": "failing" if invalid else "ok",
+        "age_seconds": 0,
+        "invalid_indexes": invalid,
+        "problem": f"{len(invalid)} invalid indexes, such as {invalid[0]}: drop them with "
+        "DROP INDEX CONCURRENTLY (docs/deploy.md)."
+        if invalid
+        else None,
+    }
+
+
 def pipeline_status(conn, now: datetime) -> dict:
     feeds = ttc_feeds(conn, now)
     parts = {
@@ -417,6 +441,7 @@ def pipeline_status(conn, now: datetime) -> dict:
         "weather": weather(conn, now),
         "roads": roads(conn, now),
         "schedule": schedule(conn, now),
+        "database": database_health(conn),
     }
     regional_part = regional(conn, now)
     if regional_part:

@@ -182,6 +182,17 @@ dc exec -T backup cat /backups/transit-<stamp>.dump |
   dc exec -T postgres pg_restore -U transit -d transit --clean --if-exists
 ```
 
+Invalid indexes. An interrupted `CREATE INDEX CONCURRENTLY` or `REINDEX CONCURRENTLY`
+leaves an index marked invalid: no query uses it, but every write still updates it. The
+alerts process reports any as the `database` component; drop each one (this blocks
+nothing and removes no data):
+
+```bash
+dc exec -T postgres psql -U transit -d transit -Atc   "SELECT n.nspname || '.' || c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+   JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT i.indisvalid"
+dc exec -T postgres psql -U transit -d transit -c "DROP INDEX CONCURRENTLY <schema.index>"
+```
+
 ## Not covered yet
 
 - Off-server backup copies (for example to object storage).

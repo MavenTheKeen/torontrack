@@ -100,3 +100,27 @@ def test_a_gap_in_monitoring_is_reported_when_it_resumes(settings, pipeline):
     assert sent == []
     at(settings, client, 12 * 60)  # The machine was off overnight.
     assert sent == [("Monitoring resumed", "default")]
+
+
+@pytest.mark.integration
+def test_an_invalid_index_is_reported_as_a_database_problem(settings):
+    import psycopg
+
+    from transit.web import pipeline as status_page
+
+    with psycopg.connect(settings.database_url, autocommit=True) as raw:
+        raw.execute("CREATE TABLE ops.index_probe (x int)")
+        raw.execute("INSERT INTO ops.index_probe VALUES (1), (1)")
+        try:
+            # A failed concurrent build leaves its index behind, marked invalid.
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                raw.execute("CREATE UNIQUE INDEX CONCURRENTLY index_probe_x ON ops.index_probe (x)")
+            with connect(settings.database_url) as conn:
+                health = status_page.database_health(conn)
+            assert health["status"] == "failing"
+            assert health["invalid_indexes"] == ["ops.index_probe_x"]
+            assert "DROP INDEX CONCURRENTLY" in health["problem"]
+        finally:
+            raw.execute("DROP TABLE ops.index_probe")
+    with connect(settings.database_url) as conn:
+        assert status_page.database_health(conn)["status"] == "ok"
