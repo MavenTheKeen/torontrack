@@ -63,6 +63,7 @@ from transit.web import (
     report,
     report_card,
     surface,
+    wrapped,
 )
 
 logger = logging.getLogger(__name__)
@@ -1285,6 +1286,23 @@ def create_app(
         return cached(
             "findings",
             build,
+            "TTC, Bike Share Toronto, City of Toronto Open Data (Open Government Licence – "
+            "Toronto) and Environment and Climate Change Canada.",
+            store=slow,
+        )
+
+    @app.get("/api/wrapped")
+    def year_wrapped(year: int | None = None):
+        """The year's highlights (transit.web.wrapped), rebuilt hourly in the background.
+        Until mid-January, the year just ended."""
+        local = clock().astimezone(regional.TORONTO)
+        latest = local.year - 1 if (local.month, local.day) < (1, 15) else local.year
+        chosen = year or latest
+        if not 2025 <= chosen <= local.year:
+            raise HTTPException(status_code=404, detail="No year in data")
+        return cached(
+            f"wrapped:{chosen}",
+            lambda conn, now: wrapped.year_wrapped(conn, chosen, now),
             "TTC, Bike Share Toronto, City of Toronto Open Data (Open Government Licence – "
             "Toronto) and Environment and Climate Change Canada.",
             store=slow,

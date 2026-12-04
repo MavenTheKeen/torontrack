@@ -236,8 +236,9 @@ def test_commute_check_reports_only_lines_doing_worse_once_a_weekday(settings, m
         states["1"] = {"rank": 2, "status": "delays", "summary": "Delays at Bloor-Yonge"}
         measured.clear()
         posts.clear()
-        assert push.run_once(conn, http, key, saturday + timedelta(days=2)) == {"sent": 1}
-        assert posts[-1]["title"] == "Your commute: slower than usual"
+        # The status change is announced as usual, and the commute check names it too.
+        assert push.run_once(conn, http, key, saturday + timedelta(days=2)) == {"sent": 2}
+        assert [p["tag"] for p in posts] == ["line-1", "commute"]
         assert "Delays at Bloor-Yonge" in posts[-1]["body"]
         conn.commit()
         cleared = client.post("/api/push", json={"endpoint": ENDPOINT, "commute": ""}).json()

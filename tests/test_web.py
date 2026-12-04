@@ -628,3 +628,13 @@ def test_data_tracker_counts_every_source_and_daily_growth(client):
     bikes = next(s for s in body["growth"]["series"] if s["key"] == "bikes")
     assert len(bikes["values"]) == 30 and by_key["bikes"]["group"] == "collected"
     assert by_key["trips"]["per_day"] is None
+
+
+@pytest.mark.integration
+def test_wrapped_leaves_out_cards_without_data(client):
+    body = client.get("/api/wrapped").json()
+    assert body["year"] == T0.year
+    ids = [c["id"] for c in body["cards"]]
+    assert ids[0] == "records" and "bike-trips" not in ids  # No published trips loaded.
+    assert all({"kicker", "number", "text"} <= set(c) for c in body["cards"])
+    assert client.get("/api/wrapped", params={"year": 1999}).status_code == 404

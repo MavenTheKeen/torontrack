@@ -946,12 +946,12 @@ def reliability(conn, now: datetime) -> dict:
 ELEVATOR_WINDOW = timedelta(days=30)
 
 
-def elevator_history(conn, now: datetime) -> dict:
+def elevator_history(conn, now: datetime, since: datetime | None = None) -> dict:
     """Hours each station's elevators and escalators were out of service in the last 30
     days, from TTC's accessibility alerts. Alerts for the same device (the same text) that
     overlap are merged, and outages are clipped to the window, so a device counts at most
     30 days. Several devices at one station add up."""
-    start = now - ELEVATOR_WINDOW
+    start = since or now - ELEVATOR_WINDOW
     rows = conn.execute(
         """SELECT station_key, station_name, device_type, header_text, first_seen_at,
                   resolved_at, active
@@ -989,4 +989,4 @@ def elevator_history(conn, now: datetime) -> dict:
         s["elevator_hours"] = round(s["elevator_hours"])
         s["escalator_hours"] = round(s["escalator_hours"])
         s["elevator_rank"] = rank if s["elevator_hours"] else None
-    return {"days": ELEVATOR_WINDOW.days, "stations": ranked}
+    return {"days": (now - start).days, "stations": ranked}

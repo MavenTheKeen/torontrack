@@ -478,6 +478,7 @@ async function renderHome() {
   return [
     networkSummary(lineData, alertData),
     dataTotals ? dataStrip(dataTotals) : null,
+    wrappedStrip(),
     staleNotice(alertData.alerts_as_of, "TTC alerts"),
     airData ? airLine(airData.air) : null,
     saved,
@@ -5763,6 +5764,32 @@ async function renderData() {
   ];
 }
 
+// The year in data (#/wrapped): one card per highlight from transit.web.wrapped.
+async function renderWrapped() {
+  const data = await api("/api/wrapped");
+  return [
+    el("p", { class: "sheet-kicker" }, "The year in data"),
+    el("h1", {}, `Toronto transit in ${data.year}`),
+    el("p", { class: "muted" }, "What this site saw and loaded this year, from the live feeds it has collected since October and the open data the TTC, Bike Share Toronto and the City publish."),
+    el("ol", { class: "wrapped-grid" }, data.cards.map((c, i) =>
+      el("li", { class: `wrapped-card wrapped-${i % 3}` },
+        el("p", { class: "wrapped-kicker" }, c.kicker),
+        el("p", { class: "wrapped-number" }, c.number),
+        el("p", { class: "wrapped-text" }, c.text),
+        c.detail ? el("p", { class: "wrapped-detail" }, c.detail) : null))),
+    el("p", { class: "muted small" }, "Live collection began on October 9, 2026, so measured figures cover the weeks since then. Published datasets run as far as their sources have published. ", el("a", { href: "#/data" }, "All the data"), " · ", el("a", { href: "#/findings" }, "Findings")),
+  ];
+}
+
+// The Wrapped link on the Status page, in December and early January.
+function wrappedStrip() {
+  const now = new Date();
+  const show = now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() < 15);
+  if (!show) return null;
+  const year = now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1;
+  return el("a", { class: "wrapped-strip", href: "#/wrapped" }, el("strong", {}, `Toronto transit in ${year}`), el("span", {}, "The year in data →"));
+}
+
 async function route({ refresh = false } = {}) {
   let [, kind, id, part] = (location.hash || "#/").split("/");
   if (kind === "report") [kind, id] = ["reliability", "report"]; // Old links.
@@ -5794,6 +5821,7 @@ async function route({ refresh = false } = {}) {
     else if (kind === "stop" && id) content = await renderStop(decodeURIComponent(id));
     else if (kind === "pipeline") content = await renderPipeline();
     else if (kind === "data") content = await renderData();
+    else if (kind === "wrapped") content = await renderWrapped();
     else if (kind === "events") content = await renderEvents(id);
     else if (kind === "findings") content = await renderFindings();
     else content = await renderHome();
