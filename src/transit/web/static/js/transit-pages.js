@@ -996,7 +996,7 @@ async function renderReplay() {
       ? `${plural(data.trains.length, "train", "trains")}. ${worst ? `Longest unusual gap: ${durationText(worst.to - worst.from)} at ${data.stations[worst.station].name}, ${timeFmt.format(new Date(worst.from * 1000))}.` : "No unusual gaps."}`
       : "No trains were measured in these hours."),
     el("p", { class: "agenda-actions" }, play, readout),
-    el("div", { class: "replay-chart card" }, chart.svg),
+    el("div", { class: "replay-chart card", tabindex: "0", role: "region", "aria-label": "Replay chart; scroll sideways on a small screen" }, chart.svg),
     el("p", { class: "muted small" }, "Arrivals are inferred from TTC's predictions (see Reliability). The last 90 days are kept."),
   ];
 }
