@@ -685,6 +685,87 @@ async function renderEvents(dayParam) {
   return page;
 }
 
+// Developers: the public API from /api/catalog (transit.web.api_catalog), with a "Try it"
+// that shows the start of each example response, and the other ways to use the data.
+const TRY_LINES = 40;
+
+function codeBlock(text) {
+  return el("pre", { class: "code" }, el("code", {}, text));
+}
+
+async function tryEndpoint(button) {
+  const out = button.closest(".api-endpoint").querySelector(".api-output");
+  button.disabled = true;
+  try {
+    const response = await fetch(button.dataset.try, { headers: { Accept: "application/json" } });
+    const type = response.headers.get("Content-Type") || "";
+    const body = type.includes("json") ? JSON.stringify(await response.json(), null, 2) : await response.text();
+    const lines = body.split("\n");
+    const shown = lines.slice(0, TRY_LINES).join("\n") + (lines.length > TRY_LINES ? `\n… ${numberFmt.format(lines.length - TRY_LINES)} more lines` : "");
+    out.replaceChildren(el("p", { class: "muted small" }, `HTTP ${response.status} · ${sizeText(body.length)}`), codeBlock(shown));
+  } catch (error) {
+    out.replaceChildren(el("p", { class: "muted small" }, `Could not load it: ${error.message}`));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function renderDevelopers() {
+  const data = await api("/api/catalog");
+  const origin = location.origin;
+  const lineIds = lines.length ? lines.map((l) => l.id) : ["1", "2", "4"];
+  const page = el(
+    "div",
+    { class: "developers-page" },
+    el("h1", {}, "Developers"),
+    el("p", { class: "lead" }, "Everything on this site is open: a JSON API with no key or sign-up, daily data files, a calendar of planned closures and status badges. Build on it."),
+    el("section", { class: "card" },
+      el("h2", {}, "Start"),
+      codeBlock(`curl ${origin}/api/status`),
+      codeBlock(`const res = await fetch("${origin}/api/stations/union");\nconst { station } = await res.json();\nconsole.log(station.directions[0].arrivals);`),
+      el("ul", { class: "small" },
+        el("li", {}, `No key. Other sites may call it from the browser (CORS is open on the endpoints below).`),
+        el("li", {}, `Up to ${data.rate_limit_per_minute} requests a minute from one address; more get HTTP 429 with Retry-After.`),
+        el("li", {}, `Responses are rebuilt at most every ${data.cache_seconds} seconds. Each has generated_at; poll no faster than that.`),
+        el("li", {}, "Times are ISO 8601 with their offset. Fields may be added; a field is not removed or renamed without a note in the source repository."),
+        el("li", {}, "Show the attribution field of each response where you use its data. TTC, Bike Share Toronto and City of Toronto data are under the Open Government Licence – Toronto. Not affiliated with any of them."),
+      ),
+    ),
+    data.groups.map((g) => el("section", { class: "api-group" },
+      el("h2", {}, g.name),
+      el("ul", { class: "bare api-list" }, g.endpoints.map((e) => el("li", { class: "api-endpoint card" },
+        el("p", { class: "api-path" }, el("code", {}, `GET ${e.path}`)),
+        el("p", { class: "small" }, e.summary),
+        el("p", { class: "agenda-actions" },
+          el("button", { type: "button", class: "button small", "data-try": e.example }, "Try it"),
+          el("a", { class: "linkish small", href: e.example, target: "_blank", rel: "noopener" }, e.example)),
+        el("div", { class: "api-output", "aria-live": "polite" })))))),
+    el("section", { class: "api-group" },
+      el("h2", {}, "Calendar of planned closures"),
+      el("p", { class: "small" }, "Planned subway and light rail closures from TTC's alerts, as a calendar your app keeps up to date."),
+      codeBlock(`${origin}/calendar/closures.ics`),
+      el("p", {}, el("a", { class: "button small", href: `webcal://${location.host}/calendar/closures.ics` }, "Subscribe"))),
+    el("section", { class: "api-group" },
+      el("h2", {}, "Status badges"),
+      el("p", { class: "small" }, "A line's status as a small image, for a README or another site. It updates with the line."),
+      el("p", { class: "badge-row" }, lineIds.map((id) => el("img", { src: `/badge/line/${id}.svg`, alt: `TTC Line ${id} status`, height: 20 }))),
+      codeBlock(`<img src="${origin}/badge/line/1.svg" alt="TTC Line 1 status">`),
+      codeBlock(`![TTC Line 1 status](${origin}/badge/line/1.svg)`)),
+    el("section", { class: "api-group" },
+      el("h2", {}, "Data files"),
+      el("p", { class: "small" }, "Every measured gap between trains, Bike Share availability and elevator outages, as daily Parquet and CSV files with column descriptions. ",
+        el("a", { href: "#/pipeline" }, "Downloads"), " · ", el("a", { href: "/data/index.json" }, "index.json"))),
+    el("details", { class: "card" },
+      el("summary", {}, "Used by this site only"),
+      el("ul", { class: "small" }, data.site_only.map((o) => el("li", {}, el("code", {}, o.path), ` – ${o.reason}`)))),
+  );
+  page.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-try]");
+    if (button) tryEndpoint(button);
+  });
+  return page;
+}
+
 function markCurrentNav(kind, id) {
   for (const link of document.querySelectorAll("#line-nav a, nav.primary a, .tabs a")) {
     const href = link.getAttribute("href");

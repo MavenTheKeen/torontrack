@@ -54,6 +54,8 @@ from transit.web import (
     access,
     agencies,
     agenda,
+    api_catalog,
+    badges,
     bikes,
     closures,
     ontime,
@@ -431,6 +433,11 @@ def create_app(
         # from its X-Forwarded-Proto. The site's own Caddy sends the same header.
         if request.url.scheme == "https":
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        # The public API, open data, calendar and badges may be read from other sites
+        # (api_catalog); nothing here uses cookies or logins.
+        if request.method in ("GET", "HEAD") and api_catalog.open_path(request.url.path):
+            response.headers["Access-Control-Allow-Origin"] = "*"
+            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         if "cache-control" in response.headers:
             pass  # The endpoint chose its own.
         elif request.url.path.startswith("/api/") and response.status_code == 200:
@@ -469,18 +476,30 @@ def create_app(
             "predictions_as_of": trips["as_of"],
         }
 
+    def status_body(conn, now):
+        static, state, alerts, statuses = overview(conn, now)
+        return {
+            "alerts_as_of": queries.freshness(state, "alerts_subway", now, queries.ALERTS_STALE),
+            "lines": statuses,
+        }
+
     @app.get("/api/status")
     def status():
-        def build(conn, now):
-            static, state, alerts, statuses = overview(conn, now)
-            return {
-                "alerts_as_of": queries.freshness(
-                    state, "alerts_subway", now, queries.ALERTS_STALE
-                ),
-                "lines": statuses,
-            }
+        return cached("status", status_body)
 
-        return cached("status", build)
+    @app.api_route("/badge/line/{line}.svg", methods=["GET", "HEAD"])
+    def line_status_badge(line: str):
+        """A line's status as a small image for other sites (transit.web.badges)."""
+        if len(line) > 4 or not line.isalnum():
+            raise HTTPException(status_code=404, detail="Unknown line")
+        image = badges.line_badge(cached("status", status_body, data=True)["lines"], line)
+        if image is None:
+            raise HTTPException(status_code=404, detail="Unknown line")
+        return Response(
+            image,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": f"public, max-age={CACHE_SECONDS}"},
+        )
 
     @app.get("/api/alerts")
     def alerts():
@@ -1042,6 +1061,17 @@ def create_app(
             data=data,
         )
 
+    @app.get("/api/catalog")
+    def endpoint_catalog():
+        """The public API, as on the Developers page (api_catalog)."""
+        now = clock()
+        return {
+            "generated_at": now,
+            "rate_limit_per_minute": settings.web_rate_limit_per_minute,
+            "cache_seconds": CACHE_SECONDS,
+            **api_catalog.catalog(now.astimezone(regional.TORONTO).date()),
+        }
+
     @app.get("/api/last-trains")
     def last_trains(day: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$")):
         """The last train each way from each station on a day of the Events page, by the
@@ -1261,7 +1291,7 @@ def create_app(
     # Pages the site has; anything else is not counted.
     counted_pages = {
         "status", "map", "line", "station", "stop", "reliability", "findings", "events",
-        "pipeline", "data", "wrapped", "explore",
+        "pipeline", "data", "wrapped", "explore", "developers",
     }  # fmt: skip
 
     @app.post("/api/view", status_code=204)

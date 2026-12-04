@@ -164,6 +164,7 @@ const EXPLORE = [
     ["#/wrapped", null, "The year in data", "This year's highlights, from the most regular line to the busiest Bike Share dock."],
     ["#/data", null, "Data tracker", "Every record the site holds, by source, counted live."],
     ["#/pipeline", null, "Pipeline status", "Whether each feed and load is running, and the open data downloads."],
+    ["#/developers", null, "Developers", "A free JSON API with no key, daily data files, a closures calendar and status badges."],
   ]],
   ["Around you", [
     ["#/map", "transit", "My street", "Search an address on the map for its garbage day, road work, 311 requests and last winter's snow complaints."],
@@ -194,10 +195,10 @@ function renderExplore() {
 }
 
 // Pages reached from Explore keep its tab marked.
-const EXPLORE_KINDS = new Set(["explore", "findings", "wrapped", "data", "pipeline"]);
+const EXPLORE_KINDS = new Set(["explore", "findings", "wrapped", "data", "pipeline", "developers"]);
 
 // One count per page opened, by page name only (ops.page_views); refreshes are not views.
-const COUNTED = new Set(["map", "line", "station", "stop", "reliability", "findings", "events", "pipeline", "data", "wrapped", "explore"]);
+const COUNTED = new Set(["map", "line", "station", "stop", "reliability", "findings", "events", "pipeline", "data", "wrapped", "explore", "developers"]);
 
 function countView(kind) {
   const page = COUNTED.has(kind) ? kind : !kind ? "status" : null;
@@ -238,6 +239,7 @@ async function route({ refresh = false } = {}) {
     else if (kind === "data") content = await renderData();
     else if (kind === "wrapped") content = await renderWrapped();
     else if (kind === "explore") content = renderExplore();
+    else if (kind === "developers") content = await renderDevelopers();
     else if (kind === "events") content = await renderEvents(id);
     else if (kind === "findings") content = await renderFindings();
     else content = await renderHome();

@@ -676,3 +676,13 @@ def test_page_scripts_load_in_order_and_are_cached_for_offline_use():
         names += re.findall(r"^(?:async )?function (\w+)|^(?:const|let) (\w+)", source, re.M)
     declared = [a or b for a, b in names]
     assert sorted({n for n in declared if declared.count(n) > 1}) == []
+
+
+@pytest.mark.integration
+def test_line_badges_are_images_other_sites_may_embed(client):
+    badge = client.get("/badge/line/1.svg")
+    assert badge.status_code == 200 and badge.headers["content-type"] == "image/svg+xml"
+    assert badge.headers["cross-origin-resource-policy"] == "cross-origin"
+    assert "TTC Line 1" in badge.text
+    assert client.get("/badge/line/99.svg").status_code == 404
+    assert client.get("/badge/line/..%2Fx.svg").status_code == 404

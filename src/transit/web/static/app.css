@@ -1053,3 +1053,13 @@ details.month[open] > summary { color: var(--text); }
 .explore-list { list-style: none; padding: 0; margin: 8px 0 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; }
 .explore-item { display: flex; flex-direction: column; gap: 4px; height: 100%; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; }
 .explore-item:hover, .explore-item:focus-visible { border-color: var(--line); }
+
+/* Developers page */
+.developers-page .lead { font-size: 1.05rem; }
+pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(--surface-2); border-radius: 6px; font-size: 0.8rem; line-height: 1.45; }
+.api-list { display: grid; gap: 10px; }
+.api-path { margin: 0; overflow-wrap: anywhere; }
+.api-path code { font-weight: 600; }
+.api-output:empty { display: none; }
+.api-output pre.code { max-height: 360px; }
+.badge-row { display: flex; flex-wrap: wrap; gap: 8px; }

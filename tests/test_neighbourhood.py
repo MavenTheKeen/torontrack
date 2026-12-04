@@ -99,7 +99,10 @@ class FakeClient:
             assert year in (2025, 2026), url
             out = io.BytesIO()
             with zipfile.ZipFile(out, "w") as z:
-                z.writestr(f"SR{year}.csv", self.files[year])
+                # A fixed timestamp: writestr stamps the current time, so two downloads
+                # either side of a 2-second boundary would differ and look changed.
+                entry = zipfile.ZipInfo(f"SR{year}.csv", date_time=(2026, 1, 1, 0, 0, 0))
+                z.writestr(entry, self.files[year])
             sink.write(out.getvalue())
             return b""
         return json.dumps(body).encode()

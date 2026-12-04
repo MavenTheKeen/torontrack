@@ -81,6 +81,25 @@ entirely when the device asks for reduced motion.
 Every response includes `generated_at` and the attribution. Freshness objects
 (`as_of`, `stale`) accompany predictions, alerts and Bike Share data.
 
+## Public API
+
+The Developers page (`#/developers`) documents the endpoints for other people's use, from
+`/api/catalog` (`transit.web.api_catalog`), with a "Try it" for each. A test checks that
+every GET endpoint is either in that list or in `SITE_ONLY` with its reason, so a new
+endpoint cannot be added without deciding which.
+
+- **Open to other sites:** listed endpoints, `/health`, `/data/`, `/calendar/` and
+  `/badge/` answer GET with `Access-Control-Allow-Origin: *` and
+  `Cross-Origin-Resource-Policy: cross-origin`. Nothing on the site uses cookies or logins,
+  so this exposes only what is already public. Every other path keeps `same-origin`.
+- **Site only:** the events agenda (Ticketmaster's terms), regional trains (Metrolinx's
+  terms), trip planning and place search (costly, separately limited), weather radar
+  images and notification sign-up.
+- **Limits:** the same per-address limit as the site (`WEB_RATE_LIMIT_PER_MINUTE`, 120 by
+  default) and response caching apply.
+- **Badges:** `/badge/line/{line}.svg` draws a line's status from `/api/status` as an SVG
+  image (`transit.web.badges`), so no third-party badge service sees the request.
+
 ## How positions, gaps and status are derived
 
 Reliability metrics and detected delays are defined in [reliability analytics](reliability.md).
