@@ -193,8 +193,31 @@ dc exec -T postgres psql -U transit -d transit -Atc   "SELECT n.nspname || '.' |
 dc exec -T postgres psql -U transit -d transit -c "DROP INDEX CONCURRENTLY <schema.index>"
 ```
 
+## Off-server backups
+
+The `backup` service writes a dump a day on the server itself. The `offsite` service
+copies each new dump to storage elsewhere, encrypted on the server first with rclone's
+crypt remote, and keeps 30 days there (`OFFSITE_KEEP_DAYS`). It is off until set up:
+
+1. On your own machine, run `rclone config` and create two remotes: one for the storage
+   (Backblaze B2, Cloudflare R2, Amazon S3, Google Drive or any other rclone supports),
+   named for example `store`, then a `crypt` remote named exactly `offsite` whose remote is
+   a folder on it, such as `store:torontrack-backups`. Let rclone generate the crypt
+   password and salt, and keep a copy of both somewhere safe: without them the copies
+   cannot be read, by anyone.
+2. Copy the resulting `rclone.conf` to `secrets/rclone.conf` on the server, readable only
+   by its owner (`chmod 600`).
+3. Add `offsite` to `COMPOSE_PROFILES` in `.env` and run `sh deploy/update.sh`.
+4. Check `dc logs offsite` for `offsite copy ok`.
+
+Restore from an off-server copy, on any machine with that `rclone.conf`:
+
+```bash
+rclone copy offsite:transit-<stamp>.dump .
+pg_restore -U transit -d transit --clean --if-exists transit-<stamp>.dump
+```
+
 ## Not covered yet
 
-- Off-server backup copies (for example to object storage).
 - Alerting beyond container health checks; an external uptime check on `/health` is
   the simplest addition.
