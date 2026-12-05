@@ -79,7 +79,7 @@ const FOOD_MAP_LAYERS = { trains: false, regional: false, buses: false, bikes: f
 const DOCK_KEY_LABELS = { ok: "3+", few: "1–2", none: "0", unknown: "No report" };
 
 function updateDockKey(view) {
-  const on = mapState.kind === "transit" && layers.bikes && view.map && view.map.getZoom() >= 13;
+  const on = mapState.kind === "transit" && mapState.layers.bikes && view.map && view.map.getZoom() >= 13;
   view.dockKey.hidden = !on;
   if (!on) return;
   fill(view.dockKey,
