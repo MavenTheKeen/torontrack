@@ -74,6 +74,20 @@ function addOverlayLayers(map, data) {
 
 const FOOD_MAP_LAYERS = { trains: false, regional: false, buses: false, bikes: false, access: false, entrances: false, roads: false, lanes: false, events: false, parking: false, bikeParking: false };
 
+// A small key for the Bike Share dots, shown on the map while they are drawn (zoom 13 and
+// in); the full legend is in the Layers panel.
+const DOCK_KEY_LABELS = { ok: "3+", few: "1–2", none: "0", unknown: "No report" };
+
+function updateDockKey(view) {
+  const on = mapState.kind === "transit" && layers.bikes && view.map && view.map.getZoom() >= 13;
+  view.dockKey.hidden = !on;
+  if (!on) return;
+  fill(view.dockKey,
+    el("span", { class: "dock-key-title" }, mapState.mode === "bikes" ? "Bikes" : "Open docks"),
+    Object.entries(DOCK_COLOURS).map(([level, colour]) =>
+      el("span", { class: "dock-key-item" }, el("span", { class: "dock-key-dot", style: { background: colour }, "aria-hidden": "true" }), DOCK_KEY_LABELS[level])));
+}
+
 function applyLayerToggles(map) {
   const show = (ids, on) => ids.forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
   const layers = mapState.kind !== "transit" ? FOOD_MAP_LAYERS : mapState.layers;
@@ -92,6 +106,7 @@ function applyLayerToggles(map) {
   show(["regional-line", "regional-line-casing", "regional-stations", "regional-station-label", "regional-trains"], layers.regional);
   show(["vehicles", "vehicle-heading", "vehicle-icon", "vehicle-label", "bus-stops", "route-path", "route-path-casing"], layers.buses);
   show(["docks", "dock-icon"], layers.bikes);
+  if (activeMap && activeMap.map === map) updateDockKey(activeMap);
   show(["outages"], layers.access);
   show(["entrances"], layers.entrances);
   show(["parking", "parking-entrances"], layers.parking);
@@ -703,11 +718,12 @@ async function renderMap(focusKey) {
   const kindChips = el("div", { class: "chips food-kinds", role: "group", "aria-label": "Places to eat shown", hidden: "hidden" });
   const toolbar = el("div", { class: "map-toolbar" }, el("div", { class: "map-search-row" }, el("div", { class: "map-search-wrap" }, search, results), layersButton, safetyButton), kindSwitch, kindChips, status);
   const guideTop = el("div", { class: "guide-card", "aria-live": "polite" });
+  const dockKey = el("div", { class: "dock-key", hidden: "hidden" });
   const guideBar = el("div", { class: "guide-bar" });
-  const page = el("div", { class: "map-page" }, container, toolbar, layersPanel, safetyPanelEl, guideTop, guideBar, planButton, locateButton, sheet, hasBasemap ? null : el("p", { class: "map-note" }, "Street map not built yet: run the map-tiles tool (docs/map.md)."));
+  const page = el("div", { class: "map-page" }, container, toolbar, layersPanel, safetyPanelEl, guideTop, guideBar, planButton, locateButton, dockKey, sheet, hasBasemap ? null : el("p", { class: "map-note" }, "Street map not built yet: run the map-tiles tool (docs/map.md)."));
 
   const view = {
-    map: null, timers: [], watch: null, data, trains, coords: coordsOf(data), sheet, sheetBody, status, me: null, accuracy: 0, selected: null,
+    map: null, dockKey, timers: [], watch: null, data, trains, coords: coordsOf(data), sheet, sheetBody, status, me: null, accuracy: 0, selected: null,
     pulse: 0, trainFeatures: null, vehicleFeatures: null, surfaceStops: new Map(), surfaceRoutes: new Map(), route: null,
     regional: null, regionalTrains: null, regionalTrainFeatures: null, roads: null, events: null,
     planner: null, plan: null, guide: null, page, guideTop, guideBar,
@@ -771,6 +787,7 @@ async function renderMap(focusKey) {
       chip(label, mapState.mode === mode, () => {
         mapState.mode = mode;
         view.map.getSource("docks").setData(dockFeatures(view.data, mode));
+        updateDockKey(view);
         renderChips();
         if (view.selected) openSheet(view, view.selected.kind, view.selected.id);
       }, { class: "chip small" }),
@@ -1047,6 +1064,7 @@ async function renderMap(focusKey) {
     view.map = map;
     activeMap = view;
     renderChips();
+    map.on("zoomend", () => updateDockKey(view));
     map.on("load", () => {
       addOverlayLayers(map, view.data);
       addSurfaceLayers(map);

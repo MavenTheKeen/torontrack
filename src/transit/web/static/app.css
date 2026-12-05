@@ -631,6 +631,16 @@ body.map-mode footer.site, body.map-mode .updated { display: none; }
   background: var(--control-bg); border: 1px solid var(--control-edge); padding: 5px 10px; border-radius: var(--radius-sm); box-shadow: var(--control-shadow); display: flex; align-items: center; gap: 6px;
 }
 .map-note { position: absolute; z-index: 3; left: 12px; bottom: 56px; margin: 0; max-width: 320px; font-size: 0.8rem; background: var(--surface); padding: 8px 12px; border-radius: var(--radius); box-shadow: var(--shadow-md); }
+/* Key for the Bike Share dots, at the map's lower left. */
+.dock-key {
+  position: absolute; z-index: 3; left: 10px; bottom: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; max-width: calc(100% - 80px);
+  font-size: 0.76rem; font-weight: 650; color: var(--muted); background: var(--control-bg); border: 1px solid var(--control-edge);
+  box-shadow: var(--control-shadow); padding: 5px 10px; border-radius: var(--radius-sm);
+}
+.dock-key[hidden] { display: none; }
+.dock-key-title { color: var(--text); }
+.dock-key-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.dock-key-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--surface); }
 .map-fab {
   position: absolute; z-index: 3; right: 10px; bottom: 120px; width: 44px; height: 44px; border-radius: var(--radius);
   border: 1px solid var(--control-edge); background: var(--control-bg); box-shadow: var(--control-shadow); cursor: pointer;
