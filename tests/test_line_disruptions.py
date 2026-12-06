@@ -1,5 +1,5 @@
 # ruff: noqa: E501  (alert fixtures read best one a line)
-from transit.web.queries import line_disruptions
+from transit.web.queries import alert_lines, line_disruptions
 
 NETWORK = {
     "keys": {"1": ["finch", "sheppard", "eglinton", "st-clair", "bloor"], "5": ["mount-dennis", "eglinton", "kennedy"]},
@@ -19,10 +19,18 @@ def alert(status, lines, stop_ids, header, timing="active", kind="service"):
     return {"kind": kind, "timing": timing, "status": status, "lines": lines, "stop_ids": stop_ids, "header": header}  # fmt: skip
 
 
-def test_a_closure_between_stations_covers_that_stretch_only_on_the_named_line():
+def test_an_alert_is_about_the_lines_its_text_names():
+    assert alert_lines(
+        ["1", "2", "5"], "Line 5 Eglinton: No service between Mount Dennis and Kennedy"
+    ) == ["5"]
+    assert alert_lines(["1", "2"], "No service at Bloor-Yonge") == ["1", "2"]
+    assert alert_lines(["1"], "Line 9: unknown") == ["1"]
+
+
+def test_a_closure_between_stations_covers_that_stretch():
     found = line_disruptions(
         NETWORK,
-        [alert("no_service", ["1", "5"], ["s1", "e1", "e5a", "c2"], "Line 1 Yonge-University: No service between Sheppard and St Clair")],
+        [alert("no_service", ["1"], ["s1", "e1", "e5a", "c2"], "Line 1 Yonge-University: No service between Sheppard and St Clair")],
     )  # fmt: skip
     assert found == {
         "1": [{"from": 1, "to": 3, "status": "no_service", "summary": found["1"][0]["summary"]}]

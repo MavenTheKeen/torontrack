@@ -461,7 +461,7 @@ def current_alerts(conn, now: datetime) -> list[dict]:
                     }
                     for p in r["active_periods"]
                 ],
-                "lines": r["route_ids"],
+                "lines": alert_lines(r["route_ids"], r["header_text"]),
                 "stop_ids": r["stop_ids"],
                 "effect_contradicts_text": r["status_mismatch"],
                 "advance_notice": r["advance_notice"],
@@ -469,6 +469,15 @@ def current_alerts(conn, now: datetime) -> list[dict]:
             }
         )
     return alerts
+
+
+def alert_lines(route_ids: list[str], header: str | None) -> list[str]:
+    """The lines an alert is about. TTC lists every route serving the stops it names, so
+    a Line 5 closure from Mount Dennis to Kennedy also lists Lines 1 and 2, whose
+    platforms are at its interchanges. When the text names lines ("Line 5 Eglinton:
+    ..."), only those are kept."""
+    named = set(LINE_NAMED.findall(header or "")) & set(route_ids)
+    return [r for r in route_ids if r in named] if named else route_ids
 
 
 def _iso(epoch):
@@ -677,19 +686,18 @@ LINE_NAMED = re.compile(r"\bLine (\d+)\b")
 def line_disruptions(network: dict, alerts: list[dict]) -> dict[str, list[dict]]:
     """Where on each line an active TTC service alert applies, for colouring the map:
     `from` and `to` are indexes into the line's path (its stations in order), equal for
-    an alert at one station. An alert naming no stations covers the whole line. An alert
-    whose text names lines ("Line 1 Yonge-University: ...") is drawn only on those, so
-    a Line 1 closure is not drawn at the Line 5 platforms of an interchange it lists."""
+    an alert at one station. An alert naming no stations covers the whole line. Its lines
+    are those its text names (alert_lines), so a Line 1 closure is not drawn at the Line 5
+    platforms of an interchange it lists."""
     stops_of = {s["key"]: set(s.get("stop_ids", [])) for s in network["stations"]}
     result: dict[str, list[dict]] = {}
     for a in alerts:
         if a["kind"] != "service" or a["timing"] != "active" or a["status"] not in STATUS_ORDER:
             continue
-        named = set(LINE_NAMED.findall(a["header"] or ""))
         alert_stops = set(a["stop_ids"] or [])
         for line in a["lines"]:
             keys = network["keys"].get(line)
-            if not keys or (named and line not in named):
+            if not keys:
                 continue
             if alert_stops:
                 hit = [i for i, key in enumerate(keys) if stops_of.get(key, set()) & alert_stops]
