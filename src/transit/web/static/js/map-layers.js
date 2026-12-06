@@ -164,7 +164,7 @@ function dockLevel(dock, mode) {
 // A train's position is a fractional index into its line's stations: 2.5 is halfway from
 // the third station to the fourth. Lines are drawn as straight runs between stations with
 // a short rounded corner where they turn, as on a schematic transit map, and trains are
-// placed on the same shape. Each corner is a quadratic curve that starts and ends up to
+// placed on the same shape. Each corner passes through its station and starts and ends up to
 // CORNER_M before and after the station (at most 45% of either neighbouring run), so a
 // station spacing of any size keeps its straight runs. Longitude is scaled by cos(latitude)
 // so lengths and corners are even on the map.
@@ -189,11 +189,29 @@ function curveAt(pts, position) {
   const i = Math.min(n - 2, Math.floor(p));
   const t = p - i;
   const lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-  // On the corner at station k, from s = 0 (where it leaves the run before) to 1.
+  // On the corner at station k, from s = 0 (where it leaves the run before) through the
+  // station itself at s = 0.5 to 1. Each half is a cubic curve that leaves the run along
+  // it and crosses the station heading from the corner's start to its end, so the line
+  // always passes through the station.
   const corner = (k, s) => {
     const [inShare, outShare] = cornerCut(pts, k);
-    const from = lerp(pts[k], pts[k - 1], inShare), to = lerp(pts[k], pts[k + 1], outShare);
-    return lerp(lerp(from, pts[k], s), lerp(pts[k], to, s), s);
+    const q = (c) => [c[0] * CURVE_K, c[1]];
+    const v = q(pts[k]), prev = q(pts[k - 1]), next = q(pts[k + 1]);
+    const from = lerp(v, prev, inShare), to = lerp(v, next, outShare);
+    const unit = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+    const into = unit(prev, v), out = unit(v, next);
+    const across = Math.hypot(to[0] - from[0], to[1] - from[1]) > 1e-12 ? unit(from, to) : into;
+    const cubic = (b0, b1, b2, b3, u) => [0, 1].map((x) => (1 - u) ** 3 * b0[x] + 3 * (1 - u) ** 2 * u * b1[x] + 3 * (1 - u) * u ** 2 * b2[x] + u ** 3 * b3[x]);
+    const along = (a, d, l) => [a[0] + d[0] * l, a[1] + d[1] * l];
+    let c;
+    if (s <= 0.5) {
+      const l = Math.hypot(v[0] - from[0], v[1] - from[1]) / 3;
+      c = cubic(from, along(from, into, l), along(v, across, -l), v, s * 2);
+    } else {
+      const l = Math.hypot(to[0] - v[0], to[1] - v[1]) / 3;
+      c = cubic(v, along(v, across, l), along(to, out, -l), to, (s - 0.5) * 2);
+    }
+    return [c[0] / CURVE_K, c[1]];
   };
   const startShare = cornerCut(pts, i)[1], endShare = cornerCut(pts, i + 1)[0];
   if (startShare && t < startShare) return corner(i, 0.5 + (0.5 * t) / startShare);

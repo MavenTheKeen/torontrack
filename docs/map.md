@@ -173,7 +173,8 @@ Protomaps.
 
 The feeds give no track geometry for the subway, so each line is drawn as straight runs
 between its stations with a short rounded corner where it turns, in the manner of a
-schematic transit map but with every station at its real position. A corner starts and
+schematic transit map but with every station at its real position. A corner passes
+through its station and starts and
 ends up to 220 m before and after the station, and never more than 45% of either
 neighbouring run, so closely spaced stations keep straight runs between them. Trains are
 placed on the same shape: a position of 2.5 is halfway from the third station to the
