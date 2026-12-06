@@ -167,7 +167,7 @@ function dockLevel(dock, mode) {
 // to the fourth), placed by distance along the track between those two stations.
 const lineTracks = new Map();
 
-function trackOf(line) {
+function subwayTrack(line) {
   const coords = line.path.map(([lat, lon]) => [lon, lat]);
   const cum = [0];
   for (let k = 1; k < coords.length; k++) {
@@ -177,14 +177,14 @@ function trackOf(line) {
   return { coords, cum, stops: line.station_measures || null };
 }
 
-function trackMeasure(track, position) {
+function subwayMeasure(track, position) {
   const n = track.stops.length;
   const p = Math.max(0, Math.min(n - 1, position));
   const i = Math.min(n - 2, Math.floor(p));
   return n === 1 ? track.stops[0] : track.stops[i] + (track.stops[i + 1] - track.stops[i]) * (p - i);
 }
 
-function trackPoint(track, m) {
+function subwayPoint(track, m) {
   const { coords, cum } = track;
   if (m <= 0) return coords[0];
   if (m >= cum[cum.length - 1]) return coords[coords.length - 1];
@@ -198,18 +198,18 @@ function trackPoint(track, m) {
   return [coords[lo][0] + (coords[hi][0] - coords[lo][0]) * f, coords[lo][1] + (coords[hi][1] - coords[lo][1]) * f];
 }
 
-function trackSlice(track, from, to) {
+function subwaySlice(track, from, to) {
   const inside = track.coords.filter((_, k) => track.cum[k] > from && track.cum[k] < to);
-  return [trackPoint(track, from), ...inside, trackPoint(track, to)];
+  return [subwayPoint(track, from), ...inside, subwayPoint(track, to)];
 }
 
 function trainPoint(line, train, coords) {
   const track = lineTracks.get(line.id);
   let lon, lat, dx, dy;
   if (track && track.stops && track.stops.length === line.stations.length) {
-    const m = trackMeasure(track, train.position);
-    [lon, lat] = trackPoint(track, m);
-    const ahead = trackPoint(track, m + 15), behind = trackPoint(track, m - 15);
+    const m = subwayMeasure(track, train.position);
+    [lon, lat] = subwayPoint(track, m);
+    const ahead = subwayPoint(track, m + 15), behind = subwayPoint(track, m - 15);
     dx = (ahead[0] - behind[0]) * Math.cos((lat * Math.PI) / 180);
     dy = ahead[1] - behind[1];
   } else {
@@ -253,7 +253,7 @@ function networkFeatures(data) {
     data.lines.map((l) => ({ type: "Feature", properties: { id: l.id, color: l.color || "#777" }, geometry: { type: "LineString", coordinates: l.path.map(([lat, lon]) => [lon, lat]) } })),
   );
   lineTracks.clear();
-  for (const l of data.lines) lineTracks.set(l.id, trackOf(l));
+  for (const l of data.lines) lineTracks.set(l.id, subwayTrack(l));
   const terminals = new Set(data.lines.flatMap((l) => (l.stations || []).length ? [l.stations[0], l.stations[l.stations.length - 1]] : []));
   const stations = featureCollection(
     data.stations.map((s) =>
@@ -274,13 +274,13 @@ const DISRUPTION_COLOURS = { no_service: "#d7263d", reduced_service: "#f5a300", 
 function disruptionFeatures(data) {
   return featureCollection(
     data.lines.flatMap((l) => {
-      const track = trackOf(l);
+      const track = subwayTrack(l);
       if (!track.stops) return [];
       return (l.disruptions || []).map((d) => {
         const last = track.stops.length - 1;
-        const from = trackMeasure(track, d.from === d.to ? Math.max(0, d.from - 0.5) : d.from);
-        const to = trackMeasure(track, d.from === d.to ? Math.min(last, d.to + 0.5) : d.to);
-        return { type: "Feature", geometry: { type: "LineString", coordinates: trackSlice(track, from, to) }, properties: { line: l.id, status: d.status } };
+        const from = subwayMeasure(track, d.from === d.to ? Math.max(0, d.from - 0.5) : d.from);
+        const to = subwayMeasure(track, d.from === d.to ? Math.min(last, d.to + 0.5) : d.to);
+        return { type: "Feature", geometry: { type: "LineString", coordinates: subwaySlice(track, from, to) }, properties: { line: l.id, status: d.status } };
       });
     }),
   );
