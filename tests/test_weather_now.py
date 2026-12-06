@@ -125,6 +125,8 @@ class FakeClient:
                 return tiff([5, 5, 5, 5])
             if "_WD" in url:
                 return tiff([90, 90, 90, 90])
+            if "_NT" in url:
+                return tiff([100, 49.6, -0.1, 20])  # Cloud cover, percent.
             return tiff([0, 0, 0, max(hour - 16, 0) * 1.5])  # Accumulated precipitation.
         return PNG
 
@@ -153,6 +155,7 @@ def test_refresh_stores_the_page_and_new_frames_only(settings):
     first_hour = grid["hours"][0]  # 17:00, one hour after the precipitation began.
     assert (first_hour["u"][0], first_hour["v"][0]) == (-5.0, -0.0)
     assert first_hour["precip"] == [0, 0, 0, 1.5]
+    assert first_hour["cloud"] == [100, 50, 0, 20]
     client = TestClient(create_app(Settings(url), clock=lambda: NOW))
     body = client.get("/api/weather").json()["weather"]
     newest = body["radar"]["frames"]["snow"][-1]

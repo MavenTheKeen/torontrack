@@ -1578,6 +1578,7 @@ async function loadWeather(view, { open = false } = {}) {
   if (mapState.kind !== "weather" || !view.map) {
     stopRadar(view);
     stopWind(view);
+    stopClouds(view);
     return;
   }
   try {
@@ -1602,7 +1603,8 @@ async function loadWeather(view, { open = false } = {}) {
   showRadarFrame(view);
   showForecastHour(view);
   startWind(view);
-  if (!reduceMotion() && mapState.weatherPlaying !== false) startRadar(view);
+  startClouds(view);
+  if (!forecastMode() && !reduceMotion() && mapState.weatherPlaying !== false) startRadar(view);
   if (open && view.weather) openSheet(view, "weather");
   if (view.renderChips) view.renderChips();
 }
@@ -1663,15 +1665,15 @@ function showForecastHour(view) {
   const label = view.page.querySelector(".radar-time");
   if (label && forecastMode()) {
     const dry = view.gridHours.every((h) => !h.precip.some((mm) => mm >= 0.1));
-    label.textContent = `Forecast ${radarTimeFmt.format(new Date(hour.at))}${dry ? " · dry" : ""}`;
+    label.textContent = `${view.gridIndex ? radarTimeFmt.format(new Date(hour.at)) : "Now"}${dry ? " · dry" : ""}`;
   }
 }
 
 // Wind particles on a canvas over the map. Each particle drifts with the forecast wind at its
 // position (bilinear in the model grid) at a screen speed proportional to the wind speed, and
-// leaves a short fading trail; wind over 28 km/h is drawn in the brand colour. The layer is
-// off until switched on with the Wind chip. With reduced motion the streaks are drawn once,
-// without moving.
+// leaves a fading trail; faster wind is drawn in the brand colour. One particle per 4,800
+// square pixels, at most 800. With reduced motion the streaks are drawn once, without
+// moving.
 const WIND_FRAME_MS = 33;
 
 function windAt(grid, hour, lon, lat) {
@@ -1690,7 +1692,7 @@ function windAt(grid, hour, lon, lat) {
 
 function startWind(view) {
   const grid = view.weather && view.weather.grid;
-  if (!grid || !view.map || mapState.weatherWind !== true) return stopWind(view);
+  if (!grid || !view.map || mapState.weatherWind === false) return stopWind(view);
   const container = view.map.getContainer();
   let canvas = container.querySelector(".wind-canvas");
   if (!canvas) {
@@ -1701,8 +1703,8 @@ function startWind(view) {
   if (view.wind) return; // Already running.
   const ctx = canvas.getContext("2d");
   const dark = prefersDark();
-  const colours = dark ? ["rgba(238,241,248,0.22)", "rgba(238,241,248,0.4)", "rgba(255,111,154,0.6)"]
-    : ["rgba(20,29,59,0.18)", "rgba(20,29,59,0.32)", "rgba(232,51,109,0.5)"];
+  const colours = dark ? ["rgba(238,241,248,0.5)", "rgba(238,241,248,0.85)", "rgba(255,111,154,0.95)"]
+    : ["rgba(76,87,117,0.45)", "rgba(20,29,59,0.75)", "rgba(232,51,109,0.9)"];
   const state = { particles: [], last: 0, frame: 0 };
   view.wind = state;
   const resize = () => {
@@ -1710,7 +1712,7 @@ function startWind(view) {
     canvas.width = container.clientWidth * ratio;
     canvas.height = container.clientHeight * ratio;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const count = Math.min(500, Math.round(container.clientWidth * container.clientHeight / 5000));
+    const count = Math.min(800, Math.round(container.clientWidth * container.clientHeight / 4800));
     state.particles = Array.from({ length: count }, () => spawn({}));
   };
   const spawn = (p) => {
@@ -1746,7 +1748,7 @@ function startWind(view) {
     return segments;
   };
   const draw = (segments) => {
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.2;
     ctx.lineCap = "round";
     segments.forEach((list, i) => {
       if (!list.length) return;
@@ -1772,7 +1774,7 @@ function startWind(view) {
     state.last = time;
     ctx.save();
     ctx.globalCompositeOperation = "destination-in";
-    ctx.fillStyle = "rgba(0,0,0,0.9)"; // Fade the trails.
+    ctx.fillStyle = "rgba(0,0,0,0.955)"; // Fade the trails.
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
     draw(step());
@@ -1810,6 +1812,151 @@ function stopWind(view) {
   }
 }
 
+// Clouds from the forecast's total cover, drawn on a canvas under the wind. Each point's
+// cloudiness is a fixed noise pattern (soft blobs a few kilometres across) shown wherever
+// it exceeds one minus the cover there, so 100% cover is overcast and 30% is scattered
+// patches; the pattern drifts with the wind at the map's centre, sped up CLOUD_TIME times.
+// It is drawn at a quarter of the screen's resolution and scaled up, which also softens it.
+const CLOUD_FRAME_MS = 100;
+const CLOUD_SCALE = 4;
+const CLOUD_TIME = 240;
+const CLOUD_NOISE_M = 220; // Metres per noise pixel: the 128-pixel pattern repeats every 28 km.
+let cloudPattern = null;
+
+function cloudNoise() {
+  if (cloudPattern) return cloudPattern;
+  const N = 128;
+  const out = new Float32Array(N * N);
+  let total = 0;
+  for (const [period, weight] of [[32, 0.5], [16, 0.27], [8, 0.15], [4, 0.08]]) {
+    const cells = N / period;
+    const lattice = Array.from({ length: cells * cells }, () => Math.random());
+    const at = (i, j) => lattice[((j + cells) % cells) * cells + ((i + cells) % cells)];
+    const ease = (t) => t * t * (3 - 2 * t);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const gx = x / period, gy = y / period;
+        const i = Math.floor(gx), j = Math.floor(gy);
+        const fx = ease(gx - i), fy = ease(gy - j);
+        const top = at(i, j) * (1 - fx) + at(i + 1, j) * fx;
+        const bottom = at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx;
+        out[y * N + x] += weight * (top * (1 - fy) + bottom * fy);
+      }
+    }
+    total += weight;
+  }
+  for (let k = 0; k < out.length; k++) out[k] /= total;
+  cloudPattern = { N, values: out };
+  return cloudPattern;
+}
+
+function noiseAt(pattern, x, y) {
+  const { N, values } = pattern;
+  const fx0 = ((x % N) + N) % N, fy0 = ((y % N) + N) % N;
+  const x0 = Math.floor(fx0), y0 = Math.floor(fy0);
+  const x1 = (x0 + 1) % N, y1 = (y0 + 1) % N;
+  const fx = fx0 - x0, fy = fy0 - y0;
+  return (values[y0 * N + x0] * (1 - fx) + values[y0 * N + x1] * fx) * (1 - fy) + (values[y1 * N + x0] * (1 - fx) + values[y1 * N + x1] * fx) * fy;
+}
+
+function gridValue(grid, values, lon, lat) {
+  const gx = (lon - grid.west) / grid.dx - 0.5;
+  const gy = (grid.north - lat) / grid.dy - 0.5;
+  if (gx < -0.5 || gy < -0.5 || gx > grid.width - 0.5 || gy > grid.height - 0.5) return null;
+  const cx = Math.max(0, Math.min(grid.width - 1, gx)), cy = Math.max(0, Math.min(grid.height - 1, gy));
+  const x0 = Math.floor(cx), y0 = Math.floor(cy);
+  const x1 = Math.min(x0 + 1, grid.width - 1), y1 = Math.min(y0 + 1, grid.height - 1);
+  const fx = cx - x0, fy = cy - y0;
+  const v = (x, y) => values[y * grid.width + x];
+  return (v(x0, y0) * (1 - fx) + v(x1, y0) * fx) * (1 - fy) + (v(x0, y1) * (1 - fx) + v(x1, y1) * fx) * fy;
+}
+
+function startClouds(view) {
+  const grid = view.weather && view.weather.grid;
+  if (!grid || !view.map || mapState.weatherClouds === false) return stopClouds(view);
+  const container = view.map.getContainer();
+  let canvas = container.querySelector(".cloud-canvas");
+  if (!canvas) {
+    canvas = el("canvas", { class: "cloud-canvas", "aria-hidden": "true" });
+    const wind = container.querySelector(".wind-canvas");
+    if (wind) container.insertBefore(canvas, wind);
+    else container.appendChild(canvas);
+  }
+  canvas.hidden = false;
+  if (view.clouds) return;
+  const ctx = canvas.getContext("2d");
+  const pattern = cloudNoise();
+  const dark = prefersDark();
+  const tint = dark ? [214, 220, 232] : [96, 108, 132];
+  const strength = dark ? 0.42 : 0.34;
+  const state = { offX: 0, offY: 0, last: 0 };
+  view.clouds = state;
+  state.draw = () => {
+    const hour = forecastHour(view);
+    const w = Math.max(1, Math.ceil(container.clientWidth / CLOUD_SCALE));
+    const h = Math.max(1, Math.ceil(container.clientHeight / CLOUD_SCALE));
+    if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+    if (!hour || !hour.cloud) return ctx.clearRect(0, 0, w, h);
+    const nw = view.map.unproject([0, 0]), se = view.map.unproject([container.clientWidth, container.clientHeight]);
+    const mx = 111320 * Math.cos((nw.lat * Math.PI) / 180), my = 110540;
+    const image = ctx.createImageData(w, h);
+    const px = image.data;
+    for (let y = 0; y < h; y++) {
+      const lat = nw.lat + ((se.lat - nw.lat) * (y + 0.5)) / h;
+      for (let x = 0; x < w; x++) {
+        const lon = nw.lng + ((se.lng - nw.lng) * (x + 0.5)) / w;
+        const cover = gridValue(grid, hour.cloud, lon, lat);
+        if (!cover) continue;
+        const n = noiseAt(pattern, (lon * mx - state.offX) / CLOUD_NOISE_M, (lat * my - state.offY) / CLOUD_NOISE_M);
+        const edge = 1 - cover / 100;
+        const t = Math.max(0, Math.min(1, (n - edge + 0.18) / 0.3));
+        const alpha = t * t * (3 - 2 * t) * (0.65 + 0.35 * n) * strength;
+        if (alpha < 0.01) continue;
+        const k = (y * w + x) * 4;
+        px[k] = tint[0];
+        px[k + 1] = tint[1];
+        px[k + 2] = tint[2];
+        px[k + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  };
+  const tick = (time) => {
+    if (view.clouds !== state) return;
+    if (mapState.kind !== "weather") return stopClouds(view);
+    state.raf = requestAnimationFrame(tick);
+    if (document.hidden || time - state.last < CLOUD_FRAME_MS) return;
+    const seconds = state.last ? (time - state.last) / 1000 : 0;
+    state.last = time;
+    const hour = forecastHour(view);
+    const centre = view.map.getCenter();
+    const wind = hour && windAt(grid, hour, centre.lng, centre.lat);
+    if (wind) {
+      state.offX += wind[0] * seconds * CLOUD_TIME;
+      state.offY += wind[1] * seconds * CLOUD_TIME;
+    }
+    state.draw();
+  };
+  state.onMoveEnd = () => state.draw();
+  view.map.on("moveend", state.onMoveEnd);
+  if (reduceMotion()) state.draw();
+  else state.raf = requestAnimationFrame(tick);
+}
+
+function stopClouds(view) {
+  const state = view.clouds;
+  if (state) {
+    cancelAnimationFrame(state.raf);
+    view.map.off("moveend", state.onMoveEnd);
+    view.clouds = null;
+  }
+  const canvas = view.map && view.map.getContainer().querySelector(".cloud-canvas");
+  if (canvas) {
+    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    canvas.hidden = true;
+  }
+}
+
 function startRadar(view) {
   stopRadar(view);
   if (forecastMode()) {
@@ -1837,20 +1984,35 @@ function stopRadar(view) {
   view.radarTimer = null;
 }
 
+// The forecast hour is chosen with a slider; the past hour's radar plays as a loop.
+function forecastSlider(view) {
+  const count = (view.gridHours || []).length;
+  if (count < 2) return el("span", { class: "chip kind-chip radar-time", "aria-live": "off" }, "Forecast");
+  const input = el("input", { type: "range", min: "0", max: String(count - 1), step: "1", value: String(view.gridIndex || 0), "aria-label": "Forecast hour" });
+  input.addEventListener("input", () => {
+    view.gridIndex = Number(input.value);
+    showForecastHour(view);
+    if (reduceMotion() && view.wind) view.wind.onMoveEnd();
+    if (view.clouds) view.clouds.draw();
+  });
+  return el("label", { class: "chip kind-chip forecast-slider" }, el("span", { class: "radar-time", "aria-live": "off" }, "Forecast"), input);
+}
+
 function weatherChips(rerender, view) {
   const playing = Boolean(view.radarTimer);
   return [
-    chip([iconSvg(playing ? "close" : "right", { size: 16 }), playing ? "Pause" : "Play"], playing, () => {
-      if (view.radarTimer) {
-        stopRadar(view);
-        mapState.weatherPlaying = false;
-      } else {
-        mapState.weatherPlaying = true;
-        startRadar(view);
-      }
-      rerender();
-    }, { class: "chip kind-chip", title: "Play or pause the loop" }),
-    el("span", { class: "chip kind-chip radar-time", "aria-live": "off" }, forecastMode() ? "Forecast" : "Radar"),
+    forecastMode() ? forecastSlider(view) : [
+      chip([iconSvg(playing ? "close" : "right", { size: 16 }), playing ? "Pause" : "Play"], playing, () => {
+        if (view.radarTimer) {
+          stopRadar(view);
+          mapState.weatherPlaying = false;
+        } else {
+          mapState.weatherPlaying = true;
+          startRadar(view);
+        }
+        rerender();
+      }, { class: "chip kind-chip", title: "Play or pause the loop" }),
+      el("span", { class: "chip kind-chip radar-time", "aria-live": "off" }, "Radar")],
     ...[["radar", "Past hour", "Rain and snow on the radar over the last hour"], ["forecast", "Next 12 hours", "Forecast precipitation and wind, hour by hour"]].map(([mode, label, title]) =>
       chip(label, (mode === "radar") !== forecastMode(), () => {
         mapState.weatherMode = mode;
@@ -1858,12 +2020,19 @@ function weatherChips(rerender, view) {
         applyLayerToggles(view.map);
         showRadarFrame(view);
         showForecastHour(view);
-        if (view.radarTimer || (!reduceMotion() && mapState.weatherPlaying !== false)) startRadar(view);
+        stopRadar(view);
+        if (!forecastMode() && !reduceMotion() && mapState.weatherPlaying !== false) startRadar(view);
         if (view.wind && reduceMotion()) view.wind.onMoveEnd();
         rerender();
       }, { class: "chip kind-chip", title })),
-    chip("Wind", mapState.weatherWind === true, () => {
-      mapState.weatherWind = mapState.weatherWind !== true;
+    chip("Clouds", mapState.weatherClouds !== false, () => {
+      mapState.weatherClouds = mapState.weatherClouds === false;
+      if (mapState.weatherClouds) startClouds(view);
+      else stopClouds(view);
+      rerender();
+    }, { class: "chip kind-chip", title: "Show the forecast cloud cover, drifting with the wind" }),
+    chip("Wind", mapState.weatherWind !== false, () => {
+      mapState.weatherWind = mapState.weatherWind === false;
       if (mapState.weatherWind) startWind(view);
       else stopWind(view);
       rerender();

@@ -78,14 +78,24 @@ The grid is kept in `normalized.weather_grid` and returned with `GET /api/weathe
 model's newest run is checked every thirty minutes and read only when it is new, about
 forty small requests every six hours.
 
-The map's "Next 12 hours" mode, the default, plays the forecast hour by hour. Grid points
-with at least 0.1 mm of precipitation are drawn as a soft surface (a heatmap weighted by
+The map's "Next 12 hours" mode, the default, shows one forecast hour at a time, chosen
+with a slider from now to twelve hours ahead; it does not play by itself. Grid points with
+at least 0.1 mm of precipitation are drawn as a soft surface (a heatmap weighted by
 amount, with a radius of two grid cells so neighbouring points blend into one area),
-shaded from light blue for light precipitation to navy for very heavy. "Past hour"
-switches back to the radar loop. The Wind chip adds wind particles on a canvas over the
-map, each moving with the wind at its position (bilinear in the grid) and leaving a short
-fading trail, raspberry above about 28 km/h; they are off by default and kept sparse and
-faint so they do not hide the map. With reduced motion the wind is drawn as still streaks.
+shaded from light blue for light precipitation to navy for very heavy.
+
+Clouds come from the model's total cloud cover (`HRDPS.CONTINENTAL_NT`, in percent). They
+are drawn on a canvas at a quarter of the screen's resolution: a fixed noise pattern of
+soft blobs a few kilometres across is shown wherever it exceeds one minus the cover, so
+full cover is overcast and partial cover breaks into patches, and the pattern drifts with
+the forecast wind at the map's centre, sped up 240 times. The Clouds chip turns them off.
+
+Wind particles are drawn on a canvas over the map, one per 4,800 square pixels and at most
+800, each moving with the wind at its position (bilinear in the grid) and leaving a fading
+trail, darker and faster for stronger wind and raspberry above about 28 km/h; the Wind
+chip turns them off. "Past hour" switches to the radar loop, which plays with a pause
+button. With reduced motion the wind is drawn as still streaks and the clouds do not
+drift.
 
 Air quality circles use the official AQHI colour scale, one colour per value: blues for
 low risk (1 to 3), yellow to orange for moderate (4 to 6), reds for high (7 to 10) and dark

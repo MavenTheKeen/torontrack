@@ -9,8 +9,9 @@ contact a third party. Frames older than KEEP are dropped.
 
 The forecast grid comes from the High Resolution Deterministic Prediction System (HRDPS)
 through GeoMet's WCS, as small uncompressed GeoTIFFs of the same area: wind speed and
-direction at 10 m, and accumulated precipitation, whose hour-to-hour difference is the
-hourly amount. It is read again only when a newer model run is published.
+direction at 10 m, total cloud cover in percent, and accumulated precipitation, whose
+hour-to-hour difference is the hourly amount. It is read again only when a newer model
+run is published.
 
 Contains information licensed under the Open Government Licence – Canada.
 """
@@ -37,7 +38,7 @@ KEEP = timedelta(hours=2)
 TIME_DIMENSION = re.compile(r'<Dimension name="time"[^>]*>([^<]+)</Dimension>')
 RUN_DIMENSION = re.compile(r'<Dimension name="reference_time"[^>]*default="([^"]+)"')
 GRID = {"speed": "HRDPS.CONTINENTAL_WSPD", "direction": "HRDPS.CONTINENTAL_WD",
-        "precip": "HRDPS.CONTINENTAL_PR"}  # fmt: skip
+        "precip": "HRDPS.CONTINENTAL_PR", "cloud": "HRDPS.CONTINENTAL_NT"}  # fmt: skip
 GRID_HOURS = 13  # This hour and the next twelve.
 GRID_CHECK = timedelta(minutes=30)
 AREA = "toronto"
@@ -141,7 +142,8 @@ def forecast_hours(now: datetime, run: datetime) -> list[datetime]:
 
 
 def read_grid(client: FeedClient, run: datetime, now: datetime) -> dict:
-    """The run's wind (u, v in m/s) and hourly precipitation (mm) for the coming hours."""
+    """The run's wind (u, v in m/s), hourly precipitation (mm) and total cloud cover (%)
+    for the coming hours."""
 
     def layer(name: str, at: datetime) -> tuple[int, int, list[float]]:
         return read_tiff(client.fetch_bytes(grid_url(GRID[name], at, run), host=WMS_HOST))
@@ -153,6 +155,7 @@ def read_grid(client: FeedClient, run: datetime, now: datetime) -> dict:
         width, height, speed = layer("speed", at)
         _, _, direction = layer("direction", at)
         _, _, total = layer("precip", at)
+        _, _, cloud = layer("cloud", at)
         if previous is None:
             before = at - timedelta(hours=1)
             previous = [0.0] * len(total) if before <= run else layer("precip", before)[2]
@@ -163,6 +166,7 @@ def read_grid(client: FeedClient, run: datetime, now: datetime) -> dict:
             "u": [round(x, 1) for x in u],
             "v": [round(x, 1) for x in v],
             "precip": [round(max(t - p, 0.0), 1) for t, p in zip(total, previous, strict=True)],
+            "cloud": [round(min(max(c, 0.0), 100.0)) for c in cloud],
         })  # fmt: skip
         previous = total
     if not hours:
