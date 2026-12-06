@@ -993,7 +993,7 @@ async function renderReplay() {
     el("p", { class: "muted" }, "Every train on a line over three hours, from the arrivals this site measured. Each line is a train: the steeper, the faster. Red bars are gaps between trains over twice as long as usual at that station."),
     form,
     el("p", {}, data.trains.length
-      ? `${plural(data.trains.length, "train", "trains")}. ${worst ? `Longest unusual gap: ${durationText(worst.to - worst.from)} at ${data.stations[worst.station].name}, ${timeFmt.format(new Date(worst.from * 1000))}.` : "No unusual gaps."}`
+      ? `${plural(data.trains.length, "train", "trains")}. ${worst ? `Longest unusual gap: ${durationText(worst.to - worst.from)} at ${data.stations[worst.station].name}, ${timeFmt.format(new Date(worst.from * 1000)).replace(/\.$/, "")}.` : "No unusual gaps."}`
       : "No trains were measured in these hours."),
     el("p", { class: "agenda-actions" }, play, readout),
     el("div", { class: "replay-chart card", tabindex: "0", role: "region", "aria-label": "Replay chart; scroll sideways on a small screen" }, chart.svg),

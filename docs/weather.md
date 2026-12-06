@@ -78,9 +78,15 @@ The grid is kept in `normalized.weather_grid` and returned with `GET /api/weathe
 model's newest run is checked every thirty minutes and read only when it is new, about
 forty small requests every six hours.
 
-The map's "Next 12 hours" mode, the default, plays the forecast hour by hour: cells with
-at least 0.1 mm of precipitation, coloured by amount, and wind particles drawn on a canvas
-over the map, each moving with the wind at its position (bilinear in the grid) and
-leaving a fading trail, darker and faster for stronger wind and raspberry above about
-28 km/h. "Past hour" switches back to the radar loop, and a Wind chip turns the particles
-off. With reduced motion the wind is drawn as still streaks.
+The map's "Next 12 hours" mode, the default, plays the forecast hour by hour. Grid points
+with at least 0.1 mm of precipitation are drawn as a soft surface (a heatmap weighted by
+amount, with a radius of two grid cells so neighbouring points blend into one area),
+shaded from light blue for light precipitation to navy for very heavy. "Past hour"
+switches back to the radar loop. The Wind chip adds wind particles on a canvas over the
+map, each moving with the wind at its position (bilinear in the grid) and leaving a short
+fading trail, raspberry above about 28 km/h; they are off by default and kept sparse and
+faint so they do not hide the map. With reduced motion the wind is drawn as still streaks.
+
+Air quality circles use the official AQHI colour scale, one colour per value: blues for
+low risk (1 to 3), yellow to orange for moderate (4 to 6), reds for high (7 to 10) and dark
+red above 10. A key at the map's lower left shows the precipitation shading and the scale.

@@ -1533,12 +1533,20 @@ function cityPanel(rerender, view) {
 // Air Quality Health Index at each Toronto station, and a card with the conditions,
 // forecast, warnings and what the findings say this weather tends to do.
 const RADAR_STEP_MS = 650;
-const AQHI_COLOURS = { Low: "#1f9a83", Moderate: "#d9a21b", High: "#f08a3c", "Very high": "#e8336d" };
+// The official AQHI colour scale (Environment and Climate Change Canada): blues for low
+// risk (1 to 3), yellows and orange for moderate (4 to 6), reds for high (7 to 10) and dark
+// red above 10. AQHI_COLOURS gives each risk band its middle colour.
+const AQHI_SCALE = ["#00ccff", "#0099cc", "#006699", "#ffff00", "#ffcc00", "#ff9933", "#ff6666", "#ff0000", "#cc0000", "#990000", "#660000"];
+const aqhiColour = (aqhi) => AQHI_SCALE[Math.max(1, Math.min(11, Math.round(aqhi))) - 1];
+const aqhiInk = (aqhi) => (Math.round(aqhi) >= 4 && Math.round(aqhi) <= 6 ? "#141d3b" : "#ffffff");
+const AQHI_COLOURS = { Low: AQHI_SCALE[1], Moderate: AQHI_SCALE[4], High: AQHI_SCALE[7], "Very high": AQHI_SCALE[10] };
 const radarTimeFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "numeric", minute: "2-digit" });
 const radarUrl = (kind, at) => `/api/radar/${kind}/${Math.round(Date.parse(at) / 1000)}.png`;
 const RADAR_CORNERS = [[-80.1, 44.15], [-78.7, 44.15], [-78.7, 43.25], [-80.1, 43.25]];
 // The forecast: ECCC's HRDPS model, hour by hour for the next twelve hours. Precipitation is
-// drawn as the model's grid cells; wind as particles that drift with it.
+// drawn as a soft surface through the model's grid points (a heatmap weighted by each
+// point's amount, its radius two grid cells so neighbouring points blend); wind as
+// particles that drift with it.
 const FORECAST_STEP_MS = 1100;
 const PRECIP_STEPS = [0.1, "#a9d0f6", 0.5, "#58a6f0", 2, "#2f6fb8", 5, "#1d2a52", 10, "#e8336d"];
 const forecastMode = () => mapState.weatherMode !== "radar";
@@ -1547,9 +1555,13 @@ function addWeatherLayers(view) {
   const map = view.map;
   // Radar layers are added with their first frame (showRadarFrame): an image source needs one.
   map.addSource("precip-grid", { type: "geojson", data: featureCollection([]) });
-  map.addLayer({ id: "precip-grid", type: "fill", source: "precip-grid", paint: {
-    "fill-color": ["step", ["get", "mm"], ...PRECIP_STEPS.slice(1)],
-    "fill-opacity": 0.5, "fill-antialias": false,
+  map.addLayer({ id: "precip-grid", type: "heatmap", source: "precip-grid", paint: {
+    "heatmap-weight": ["interpolate", ["linear"], ["get", "mm"], 0.1, 0.15, 0.5, 0.35, 2, 0.6, 5, 0.85, 10, 1],
+    "heatmap-intensity": 0.4,
+    "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
+      0, "rgba(169,208,246,0)", 0.08, "rgba(169,208,246,0.45)", 0.3, "rgba(88,166,240,0.6)",
+      0.6, "rgba(47,111,184,0.7)", 0.85, "rgba(29,42,82,0.75)", 1, "rgba(232,51,109,0.8)"],
+    "heatmap-opacity": 0.85,
   } }, "trains-halo");
   map.addSource("aqhi", { type: "geojson", data: featureCollection([]) });
   map.addLayer({ id: "aqhi-dot", type: "circle", source: "aqhi", paint: {
@@ -1557,7 +1569,7 @@ function addWeatherLayers(view) {
   } }, "trains-halo");
   map.addLayer({ id: "aqhi-value", type: "symbol", source: "aqhi", layout: {
     "text-field": ["format", ["get", "value"], {}, "\n", {}, "AQHI", { "font-scale": 0.6 }], "text-font": ["Noto Sans Medium"], "text-size": 13, "text-line-height": 1, "text-allow-overlap": true,
-  }, paint: { "text-color": "#ffffff" } }, "trains-halo");
+  }, paint: { "text-color": ["get", "ink"] } }, "trains-halo");
   applyLayerToggles(map);
   if (mapState.kind === "weather") loadWeather(view, { open: true });
 }
@@ -1578,7 +1590,7 @@ async function loadWeather(view, { open = false } = {}) {
   }
   const stations = (view.air && view.air.stations) || [];
   view.map.getSource("aqhi")?.setData(featureCollection(stations.filter((s) => s.point).map((s) =>
-    point(s.point, { value: String(Math.round(s.aqhi)), colour: AQHI_COLOURS[s.risk] || "#6b7280", name: s.name }))));
+    point(s.point, { value: Math.round(s.aqhi) > 10 ? "10+" : String(Math.round(s.aqhi)), colour: aqhiColour(s.aqhi), ink: aqhiInk(s.aqhi), name: s.name }))));
   const frames = (view.weather && view.weather.radar.frames) || { rain: [], snow: [] };
   view.radarFrames = frames.rain.length >= frames.snow.length ? frames.rain : frames.snow;
   for (const kind of ["rain", "snow"]) for (const at of frames[kind]) new Image().src = radarUrl(kind, at); // Preload the loop.
@@ -1630,14 +1642,19 @@ function showForecastHour(view) {
     view.map.getSource("precip-grid")?.setData(featureCollection([]));
     return;
   }
+  if (!view.precipRadius) {
+    // Two grid cells, in pixels, at each zoom (a cell's width doubles with each zoom level).
+    const cellPx = (zoom) => (grid.dx * 512 * 2 ** zoom) / 360;
+    view.map.setPaintProperty("precip-grid", "heatmap-radius", ["interpolate", ["exponential", 2], ["zoom"], 6, 2 * cellPx(6), 16, 2 * cellPx(16)]);
+    view.precipRadius = true;
+  }
   if (!view.precipCells.has(hour.at)) {
     const cells = [];
     hour.precip.forEach((mm, i) => {
       if (mm < 0.1) return;
-      const x = grid.west + (i % grid.width) * grid.dx;
-      const y = grid.north - Math.floor(i / grid.width) * grid.dy;
-      cells.push({ type: "Feature", properties: { mm }, geometry: { type: "Polygon",
-        coordinates: [[[x, y], [x + grid.dx, y], [x + grid.dx, y - grid.dy], [x, y - grid.dy], [x, y]]] } });
+      const x = grid.west + (i % grid.width + 0.5) * grid.dx;
+      const y = grid.north - (Math.floor(i / grid.width) + 0.5) * grid.dy;
+      cells.push(point([x, y], { mm }));
     });
     view.precipCells.set(hour.at, featureCollection(cells));
   }
@@ -1652,8 +1669,9 @@ function showForecastHour(view) {
 
 // Wind particles on a canvas over the map. Each particle drifts with the forecast wind at its
 // position (bilinear in the model grid) at a screen speed proportional to the wind speed, and
-// leaves a fading trail; faster wind is drawn in the brand colour. With reduced motion the
-// streaks are drawn once, without moving.
+// leaves a short fading trail; wind over 28 km/h is drawn in the brand colour. The layer is
+// off until switched on with the Wind chip. With reduced motion the streaks are drawn once,
+// without moving.
 const WIND_FRAME_MS = 33;
 
 function windAt(grid, hour, lon, lat) {
@@ -1672,7 +1690,7 @@ function windAt(grid, hour, lon, lat) {
 
 function startWind(view) {
   const grid = view.weather && view.weather.grid;
-  if (!grid || !view.map || mapState.weatherWind === false) return stopWind(view);
+  if (!grid || !view.map || mapState.weatherWind !== true) return stopWind(view);
   const container = view.map.getContainer();
   let canvas = container.querySelector(".wind-canvas");
   if (!canvas) {
@@ -1683,8 +1701,8 @@ function startWind(view) {
   if (view.wind) return; // Already running.
   const ctx = canvas.getContext("2d");
   const dark = prefersDark();
-  const colours = dark ? ["rgba(238,241,248,0.5)", "rgba(238,241,248,0.85)", "rgba(255,111,154,0.95)"]
-    : ["rgba(76,87,117,0.45)", "rgba(20,29,59,0.75)", "rgba(232,51,109,0.9)"];
+  const colours = dark ? ["rgba(238,241,248,0.22)", "rgba(238,241,248,0.4)", "rgba(255,111,154,0.6)"]
+    : ["rgba(20,29,59,0.18)", "rgba(20,29,59,0.32)", "rgba(232,51,109,0.5)"];
   const state = { particles: [], last: 0, frame: 0 };
   view.wind = state;
   const resize = () => {
@@ -1692,7 +1710,7 @@ function startWind(view) {
     canvas.width = container.clientWidth * ratio;
     canvas.height = container.clientHeight * ratio;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const count = Math.min(1600, Math.round(container.clientWidth * container.clientHeight / 2400));
+    const count = Math.min(500, Math.round(container.clientWidth * container.clientHeight / 5000));
     state.particles = Array.from({ length: count }, () => spawn({}));
   };
   const spawn = (p) => {
@@ -1728,7 +1746,7 @@ function startWind(view) {
     return segments;
   };
   const draw = (segments) => {
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1;
     ctx.lineCap = "round";
     segments.forEach((list, i) => {
       if (!list.length) return;
@@ -1754,7 +1772,7 @@ function startWind(view) {
     state.last = time;
     ctx.save();
     ctx.globalCompositeOperation = "destination-in";
-    ctx.fillStyle = "rgba(0,0,0,0.955)"; // Fade the trails.
+    ctx.fillStyle = "rgba(0,0,0,0.9)"; // Fade the trails.
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
     draw(step());
@@ -1844,8 +1862,8 @@ function weatherChips(rerender, view) {
         if (view.wind && reduceMotion()) view.wind.onMoveEnd();
         rerender();
       }, { class: "chip kind-chip", title })),
-    chip("Wind", mapState.weatherWind !== false, () => {
-      mapState.weatherWind = mapState.weatherWind === false;
+    chip("Wind", mapState.weatherWind === true, () => {
+      mapState.weatherWind = mapState.weatherWind !== true;
       if (mapState.weatherWind) startWind(view);
       else stopWind(view);
       rerender();
@@ -1950,7 +1968,7 @@ function airSection(air) {
     el("p", { class: "sheet-label" }, "Air quality (AQHI)"),
     el("p", { class: "muted small" }, "The numbers in the circles on the map are the Air Quality Health Index at each Toronto monitoring station: the health risk from air pollution, from 1 (low) to 10 and above (very high)."),
     el("ul", { class: "plain small aqhi-list" }, stations.map((s) => el("li", {},
-      el("span", { class: "legend-dot", style: { background: AQHI_COLOURS[s.risk] || "#6b7280" }, "aria-hidden": "true" }),
+      el("span", { class: "legend-dot", style: { background: aqhiColour(s.aqhi) }, "aria-hidden": "true" }),
       el("span", {}, el("strong", {}, `${Math.round(s.aqhi)} `), `${s.name} · ${s.risk.toLowerCase()} risk`)))),
     el("ul", { class: "plain small aqhi-bands" }, AQHI_BANDS.map(([risk, range, advice]) => el("li", {},
       el("span", { class: "legend-dot", style: { background: AQHI_COLOURS[risk] }, "aria-hidden": "true" }),

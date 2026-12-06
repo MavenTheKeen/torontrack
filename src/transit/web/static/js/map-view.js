@@ -86,14 +86,22 @@ const FOOD_MAP_LAYERS = { trains: false, regional: false, buses: false, bikes: f
 // and in), and the air quality circles on the weather map. The full legends are in the
 // panels.
 const DOCK_KEY_LABELS = { ok: "3+", few: "1–2", none: "0", unknown: "No report" };
-const AQHI_KEY_LABELS = { Low: "1–3", Moderate: "4–6", High: "7–10", "Very high": "10+" };
 
 function updateDockKey(view) {
   const key = (title, items) => fill(view.dockKey, el("span", { class: "dock-key-title" }, title),
     items.map(([colour, text]) => el("span", { class: "dock-key-item" }, el("span", { class: "dock-key-dot", style: { background: colour }, "aria-hidden": "true" }), text)));
   if (mapState.kind === "weather") {
+    // Two rows: the precipitation shading, and the AQHI scale from 1 to 10+.
     view.dockKey.hidden = false;
-    key("Air quality (AQHI)", Object.entries(AQHI_COLOURS).map(([risk, colour]) => [colour, `${AQHI_KEY_LABELS[risk]} ${risk.toLowerCase()}`]));
+    const swatch = (colour, text, ink) => el("span", { class: "aqhi-chip", style: { background: colour, color: ink || "#ffffff" } }, text);
+    fill(view.dockKey,
+      el("span", { class: "dock-key-row" }, el("span", { class: "dock-key-title" }, "Rain or snow"),
+        [["#a9d0f6", "Light"], ["#58a6f0", "Moderate"], ["#2f6fb8", "Heavy"], ["#1d2a52", "Very heavy"]].map(([colour, text]) =>
+          el("span", { class: "dock-key-item" }, el("span", { class: "dock-key-dot square", style: { background: colour }, "aria-hidden": "true" }), text))),
+      el("span", { class: "dock-key-row" }, el("span", { class: "dock-key-title" }, "Air quality"),
+        el("span", { class: "aqhi-scale", role: "img", "aria-label": "Air Quality Health Index from 1, low risk, to 10 and above, very high risk" },
+          AQHI_SCALE.map((colour, i) => swatch(colour, i === 10 ? "10+" : String(i + 1), i >= 3 && i <= 5 ? "#141d3b" : "#ffffff"))),
+        el("span", { class: "muted" }, "low → high risk")));
     return;
   }
   const on = mapState.kind === "transit" && mapState.layers.bikes && view.map && view.map.getZoom() >= 13;

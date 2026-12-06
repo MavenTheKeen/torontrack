@@ -638,6 +638,10 @@ body.map-mode footer.site, body.map-mode .updated { display: none; }
   box-shadow: var(--control-shadow); padding: 5px 10px; border-radius: var(--radius-sm);
 }
 .dock-key[hidden] { display: none; }
+.dock-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; }
+.dock-key-dot.square { border-radius: 2px; }
+.aqhi-scale { display: inline-flex; gap: 1px; }
+.aqhi-chip { min-width: 18px; padding: 1px 2px; text-align: center; font-size: 0.68rem; font-weight: 700; line-height: 1.4; border-radius: 2px; }
 .dock-key-title { color: var(--text); }
 .dock-key-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .dock-key-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--surface); }
