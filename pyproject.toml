@@ -9,15 +9,15 @@ description = "Live map and reliability tracker for Toronto transit"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "httpx==0.28.1",
+  "httpx==0.29.0",
   "psycopg[binary]==3.3.9",
-  "streamlit==1.67.0",
+  "streamlit==1.68.0",
   "pillow==13.0.0", # Security fixes for Streamlit's image dependency.
   "pandas==2.3.3",
   "tzdata==2025.3",
   "gtfs-realtime-bindings==2.2.0",
-  "fastapi==0.165.0",
-  "uvicorn==0.54.0",
+  "fastapi==0.165.1",
+  "uvicorn==0.55.0",
   "pyarrow==26.0.1", # Open-data Parquet and CSV files (already locked via Streamlit).
   "pmtiles==3.8.1",
   "ijson==3.6.0", # Streams the 225 MB city events feed instead of loading it whole.
@@ -30,7 +30,7 @@ transit = "transit.cli:main"
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.6"]
-browser = ["playwright==1.65.2", "axe-playwright-python==0.1.9"]
+browser = ["playwright==1.65.3", "axe-playwright-python==0.1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/transit"]
