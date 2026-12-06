@@ -689,6 +689,12 @@ body.map-mode footer.site, body.map-mode .updated { display: none; }
 .swatch-pill { font-size: 0.66rem; font-weight: 700; color: #fff; background: #4b5563; border-radius: 6px; padding: 1px 5px; }
 .swatch-disruption { display: inline-block; width: 24px; height: 10px; border-radius: 5px; background: linear-gradient(var(--text), var(--text)) center / 100% 3px no-repeat, #f5a300; }
 .swatch-disruption.no-service { background: repeating-linear-gradient(90deg, var(--text) 0 4px, transparent 4px 7px) center / 100% 3px no-repeat, #d7263d; }
+.chart-key { list-style: none; display: flex; gap: 14px; margin: 2px 0 6px; padding: 0; color: var(--muted); }
+.chart-key li::before { content: ""; display: inline-block; vertical-align: middle; margin-right: 6px; }
+.chart-key .temp::before { width: 14px; height: 3px; border-radius: 2px; background: var(--brand); }
+.chart-key .rain::before { width: 8px; height: 10px; border-radius: 2px; background: var(--sky); opacity: 0.6; }
+.aqhi-list li, .aqhi-bands li { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0; }
+.aqhi-list .legend-dot, .aqhi-bands .legend-dot { flex: none; width: 12px; height: 12px; margin-top: 3px; }
 .swatch-station { width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2.5px solid var(--text); }
 .swatch-me { width: 14px; height: 14px; border-radius: 50%; background: #3b6cf6; box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(59, 108, 246, 0.25); }
 .plan-slot { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }

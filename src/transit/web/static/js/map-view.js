@@ -82,11 +82,20 @@ function addOverlayLayers(map, data) {
 
 const FOOD_MAP_LAYERS = { trains: false, regional: false, buses: false, bikes: false, access: false, entrances: false, roads: false, lanes: false, events: false, parking: false, bikeParking: false };
 
-// A small key for the Bike Share dots, shown on the map while they are drawn (zoom 13 and
-// in); the full legend is in the Layers panel.
+// A small key at the map's lower left: the Bike Share dots while they are drawn (zoom 13
+// and in), and the air quality circles on the weather map. The full legends are in the
+// panels.
 const DOCK_KEY_LABELS = { ok: "3+", few: "1–2", none: "0", unknown: "No report" };
+const AQHI_KEY_LABELS = { Low: "1–3", Moderate: "4–6", High: "7–10", "Very high": "10+" };
 
 function updateDockKey(view) {
+  const key = (title, items) => fill(view.dockKey, el("span", { class: "dock-key-title" }, title),
+    items.map(([colour, text]) => el("span", { class: "dock-key-item" }, el("span", { class: "dock-key-dot", style: { background: colour }, "aria-hidden": "true" }), text)));
+  if (mapState.kind === "weather") {
+    view.dockKey.hidden = false;
+    key("Air quality (AQHI)", Object.entries(AQHI_COLOURS).map(([risk, colour]) => [colour, `${AQHI_KEY_LABELS[risk]} ${risk.toLowerCase()}`]));
+    return;
+  }
   const on = mapState.kind === "transit" && mapState.layers.bikes && view.map && view.map.getZoom() >= 13;
   view.dockKey.hidden = !on;
   if (!on) return;

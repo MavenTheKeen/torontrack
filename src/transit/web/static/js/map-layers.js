@@ -163,18 +163,56 @@ function dockLevel(dock, mode) {
 
 // A train's position is a fractional index into its line's stations; place it on the
 // straight segment between them, nudged to its direction's side.
+// Lines are drawn as a smooth curve through their stations (a centripetal Catmull-Rom
+// spline, which does not loop or overshoot between unevenly spaced stations), and trains
+// are placed on the same curve: `position` 2.5 is halfway along the curve from station 2
+// to station 3. Longitude is scaled by cos(latitude) so the curve bends evenly on the map.
+const CURVE_K = Math.cos((43.7 * Math.PI) / 180);
+const CURVE_STEPS = 8; // Points drawn per station-to-station stretch.
+
+function curveAt(pts, position) {
+  const n = pts.length;
+  if (n === 1) return pts[0];
+  const p = Math.max(0, Math.min(n - 1, position));
+  const i = Math.min(n - 2, Math.floor(p));
+  const q = (k) => [pts[k][0] * CURVE_K, pts[k][1]];
+  const p1 = q(i), p2 = q(i + 1);
+  const p0 = i > 0 ? q(i - 1) : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
+  const p3 = i + 2 < n ? q(i + 2) : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
+  const knot = (a, b) => Math.max(Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])), 1e-9);
+  const t1 = knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3);
+  const u = t1 + (t2 - t1) * (p - i);
+  const mix = (a, b, ta, tb) => [((tb - u) * a[0] + (u - ta) * b[0]) / (tb - ta), ((tb - u) * a[1] + (u - ta) * b[1]) / (tb - ta)];
+  const a1 = mix(p0, p1, 0, t1), a2 = mix(p1, p2, t1, t2), a3 = mix(p2, p3, t2, t3);
+  const c = mix(mix(a1, a2, 0, t2), mix(a2, a3, t1, t3), t1, t2);
+  return [c[0] / CURVE_K, c[1]];
+}
+
+function curveLine(pts, from = 0, to = pts.length - 1) {
+  const steps = Math.max(1, Math.ceil((to - from) * CURVE_STEPS));
+  return Array.from({ length: steps + 1 }, (_, s) => curveAt(pts, from + ((to - from) * s) / steps));
+}
+
+// Each line's station coordinates, kept while the station coordinates stay the same.
+const linePoints = new WeakMap();
+
+function stationPoints(line, coords) {
+  let byLine = linePoints.get(coords);
+  if (!byLine) linePoints.set(coords, (byLine = new Map()));
+  if (!byLine.has(line.id)) {
+    const pts = line.stations.map((k) => coords.get(k));
+    byLine.set(line.id, pts.every(Boolean) ? pts : null);
+  }
+  return byLine.get(line.id);
+}
+
 function trainPoint(line, train, coords) {
-  const keys = line.stations;
-  const i = Math.max(0, Math.min(keys.length - 1, Math.floor(train.position)));
-  const j = Math.min(keys.length - 1, i + 1);
-  const a = coords.get(keys[i]);
-  const b = coords.get(keys[j]);
-  if (!a || !b) return null;
-  const f = Math.max(0, Math.min(1, train.position - i));
-  const lon = a[0] + (b[0] - a[0]) * f;
-  const lat = a[1] + (b[1] - a[1]) * f;
-  const dx = (b[0] - a[0]) * Math.cos((lat * Math.PI) / 180);
-  const dy = b[1] - a[1];
+  const pts = stationPoints(line, coords);
+  if (!pts) return null;
+  const [lon, lat] = curveAt(pts, train.position);
+  const ahead = curveAt(pts, train.position + 0.02), behind = curveAt(pts, train.position - 0.02);
+  const dx = (ahead[0] - behind[0]) * Math.cos((lat * Math.PI) / 180);
+  const dy = ahead[1] - behind[1];
   const len = Math.hypot(dx, dy) || 1;
   const side = DIRECTION_SIDE[train.direction_id] * TRAIN_OFFSET_M / 111320;
   return [lon + (-dy / len) * side / Math.cos((lat * Math.PI) / 180), lat + (dx / len) * side];
@@ -202,7 +240,7 @@ function circlePolygon(center, radiusM) {
 
 function networkFeatures(data) {
   const lines = featureCollection(
-    data.lines.map((l) => ({ type: "Feature", geometry: { type: "LineString", coordinates: l.path.map(([lat, lon]) => [lon, lat]) }, properties: { id: l.id, color: l.color || "#777" } })),
+    data.lines.map((l) => ({ type: "Feature", properties: { id: l.id, color: l.color || "#777" }, geometry: { type: "LineString", coordinates: curveLine(l.path.map(([lat, lon]) => [lon, lat])) } })),
   );
   const terminals = new Set(data.lines.flatMap((l) => [l.path[0], l.path[l.path.length - 1]].map(([lat, lon]) => `${lat},${lon}`)));
   const stations = featureCollection(
@@ -218,18 +256,17 @@ function networkFeatures(data) {
 
 // Stretches of line under an active TTC service alert (from /api/map), drawn as a band
 // of the status colour around the line; a stretch at one station runs halfway to each
-// neighbour.
+// neighbour. They follow the line's curve.
 const DISRUPTION_COLOURS = { no_service: "#d7263d", reduced_service: "#f5a300", delays: "#f5a300", modified_service: "#f5a300" };
 
 function disruptionFeatures(data) {
-  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   return featureCollection(
     data.lines.flatMap((l) => {
       const pts = l.path.map(([lat, lon]) => [lon, lat]);
       return (l.disruptions || []).map((d) => {
         const coords = d.from === d.to
-          ? [d.from > 0 ? mid(pts[d.from - 1], pts[d.from]) : pts[d.from], pts[d.from], d.to < pts.length - 1 ? mid(pts[d.to], pts[d.to + 1]) : pts[d.to]]
-          : pts.slice(d.from, d.to + 1);
+          ? curveLine(pts, Math.max(0, d.from - 0.5), Math.min(pts.length - 1, d.to + 0.5))
+          : curveLine(pts, d.from, d.to);
         return { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { line: l.id, status: d.status } };
       });
     }),
@@ -1503,10 +1540,10 @@ function addWeatherLayers(view) {
   } }, "trains-halo");
   map.addSource("aqhi", { type: "geojson", data: featureCollection([]) });
   map.addLayer({ id: "aqhi-dot", type: "circle", source: "aqhi", paint: {
-    "circle-radius": 15, "circle-color": ["get", "colour"], "circle-stroke-color": mapCasing(), "circle-stroke-width": 2,
+    "circle-radius": 18, "circle-color": ["get", "colour"], "circle-stroke-color": mapCasing(), "circle-stroke-width": 2,
   } }, "trains-halo");
   map.addLayer({ id: "aqhi-value", type: "symbol", source: "aqhi", layout: {
-    "text-field": ["get", "value"], "text-font": ["Noto Sans Medium"], "text-size": 13, "text-allow-overlap": true,
+    "text-field": ["format", ["get", "value"], {}, "\n", {}, "AQHI", { "font-scale": 0.6 }], "text-font": ["Noto Sans Medium"], "text-size": 13, "text-line-height": 1, "text-allow-overlap": true,
   }, paint: { "text-color": "#ffffff" } }, "trains-halo");
   applyLayerToggles(map);
   if (mapState.kind === "weather") loadWeather(view, { open: true });
@@ -1885,6 +1922,29 @@ function weatherEffects(page, findings) {
   return effects;
 }
 
+// The Air Quality Health Index: what the numbers on the weather map mean, and each station's.
+const AQHI_BANDS = [
+  ["Low", "1 to 3", "Ideal for outdoor activities."],
+  ["Moderate", "4 to 6", "No need to change outdoor plans unless you have symptoms; people at higher risk may want to do less."],
+  ["High", "7 to 10", "Consider doing less strenuous activity outdoors, especially if you have symptoms."],
+  ["Very high", "Above 10", "Reduce or reschedule strenuous activity outdoors."],
+];
+
+function airSection(air) {
+  const stations = (air && air.stations) || [];
+  if (!stations.length) return null;
+  return [
+    el("p", { class: "sheet-label" }, "Air quality (AQHI)"),
+    el("p", { class: "muted small" }, "The numbers in the circles on the map are the Air Quality Health Index at each Toronto monitoring station: the health risk from air pollution, from 1 (low) to 10 and above (very high)."),
+    el("ul", { class: "plain small aqhi-list" }, stations.map((s) => el("li", {},
+      el("span", { class: "legend-dot", style: { background: AQHI_COLOURS[s.risk] || "#6b7280" }, "aria-hidden": "true" }),
+      el("span", {}, el("strong", {}, `${Math.round(s.aqhi)} `), `${s.name} · ${s.risk.toLowerCase()} risk`)))),
+    el("ul", { class: "plain small aqhi-bands" }, AQHI_BANDS.map(([risk, range, advice]) => el("li", {},
+      el("span", { class: "legend-dot", style: { background: AQHI_COLOURS[risk] }, "aria-hidden": "true" }),
+      el("span", {}, el("strong", {}, `${range}, ${risk.toLowerCase()}: `), advice)))),
+  ];
+}
+
 function weatherSheet(view) {
   const w = view.weather;
   if (!w || !w.page) return [el("p", { class: "sheet-kicker" }, "Weather"), el("p", {}, "The forecast is not available right now.")];
@@ -1898,11 +1958,16 @@ function weatherSheet(view) {
       el("span", {}, el("strong", {}, p.condition || ""), el("br"), el("span", { class: "muted small" },
         [p.feels_like != null ? `Feels like ${round(p.feels_like)}` : null, p.wind_kmh != null ? `wind ${p.wind_dir ? `${p.wind_dir} ` : ""}${p.wind_kmh} km/h${p.gust_kmh ? `, gusts ${p.gust_kmh}` : ""}` : null, p.humidity != null ? `humidity ${p.humidity}%` : null].filter(Boolean).join(" · ")))),
     p.warnings.length ? p.warnings.map((x) => el("p", { class: "notice" }, el("strong", {}, x.description || x.type || "Weather warning"), x.url ? [" ", el("a", { href: x.url, target: "_blank", rel: "noopener" }, "Details")] : null)) : null,
+    el("p", { class: "sheet-label" }, "Next 12 hours"),
     hourChart(p.hourly.slice(0, 12)),
-    el("ol", { class: "hour-strip", "aria-label": "Next hours" }, p.hourly.slice(0, 12).map((h) => el("li", {},
+    el("ul", { class: "chart-key small" },
+      el("li", { class: "temp" }, "Temperature"),
+      el("li", { class: "rain" }, "Chance of rain or snow")),
+    el("ol", { class: "hour-strip", "aria-label": "Next hours: temperature and chance of precipitation" }, p.hourly.slice(0, 12).map((h) => el("li", {},
       el("span", { class: "muted small" }, hourShortFmt.format(new Date(h.at))),
       el("strong", {}, round(h.temperature)),
-      el("span", { class: "small" }, h.precip_chance ? `${h.precip_chance}%` : "")))),
+      el("span", { class: "small", title: "Chance of precipitation" }, h.precip_chance ? `${h.precip_chance}%` : "")))),
+    airSection(view.air),
     effects.length ? [el("p", { class: "sheet-label" }, "What this weather tends to do"), el("ul", { class: "plain small effects" }, effects)] : null,
     el("ul", { class: "plain small daily" }, p.daily.slice(0, 4).map((d) => el("li", {}, el("strong", {}, `${d.name}: `), d.summary))),
     el("p", { class: "muted small" }, "Environment and Climate Change Canada city page forecast for Toronto; precipitation percentages are its chance of precipitation."),

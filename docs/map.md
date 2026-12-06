@@ -169,6 +169,15 @@ Map data © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright). Basemap tiles by
 Protomaps.
 
+### Subway line curves
+
+The feeds give no track geometry for the subway, so each line is drawn through its
+stations as a centripetal Catmull-Rom spline (longitude scaled by the cosine of the
+latitude), which curves between stations without looping or overshooting where they are
+unevenly spaced. Trains are placed on the same curve: a position of 2.5 is halfway along
+it from the third station to the fourth. The curve passes through every station but is
+not the track's exact route.
+
 ### Disrupted stretches of line
 
 Each line in `/api/map` lists `disruptions`: where an active TTC service alert applies,
