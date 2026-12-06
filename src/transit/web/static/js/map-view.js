@@ -129,7 +129,7 @@ function applyLayerToggles(map) {
   show(["line-casing", "line-disruption", "line", "line-gap", "stations", "station-label"], mapState.kind === "transit");
   show(["trains", "trains-halo", "trains-dot"], layers.trains);
   show(["regional-line", "regional-line-casing", "regional-stations", "regional-station-label", "regional-trains"], layers.regional);
-  show(["vehicles", "vehicle-heading", "vehicle-icon", "vehicle-label", "bus-stops", "route-path", "route-path-casing"], layers.buses);
+  show(["vehicles", "vehicle-bunched", "vehicle-heading", "vehicle-icon", "vehicle-label", "bus-stops", "route-path", "route-path-casing"], layers.buses);
   show(["docks", "dock-icon"], layers.bikes);
   if (activeMap && activeMap.map === map) updateDockKey(activeMap);
   show(["outages"], layers.access);
