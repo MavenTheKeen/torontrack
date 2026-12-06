@@ -171,14 +171,15 @@ Protomaps.
 
 ### Subway line shape
 
-The feeds give no track geometry for the subway, so each line is drawn as straight runs
-between its stations with a short rounded corner where it turns, in the manner of a
-schematic transit map but with every station at its real position. A corner passes
-through its station and starts and
-ends up to 220 m before and after the station, and never more than 45% of either
-neighbouring run, so closely spaced stations keep straight runs between them. Trains are
-placed on the same shape: a position of 2.5 is halfway from the third station to the
-fourth.
+Each line is drawn along its track: the GTFS shape used by most of the line's full trips
+in direction 0 (`normalized.ttc_line_shapes`, loaded with the schedule; a short turn's
+shape is never chosen). `/api/map` gives each line's `path` and `station_measures`, the
+metres along it of each station in order. A station is placed at the nearest point of the
+track at or after the previous station, so where a line doubles back (Line 1 at Union) each
+station lands on its own side; if any station is more than 250 m from the track, the
+shape is not used and the line is drawn as straight lines between its stations. Trains
+and disrupted stretches are placed by distance along the track: a train at position 2.5
+is halfway, by track distance, from the third station to the fourth.
 
 ### Disrupted stretches of line
 

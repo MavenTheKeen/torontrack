@@ -58,6 +58,8 @@ def refresh_static(database_url: str, client: FeedClient, url: str = STATIC_GTFS
             # Light rail lines, also for a version loaded before they were included.
             if not loaded and (added := static_gtfs.add_lines(conn, feed)):
                 result["lines_added"] = added
+            if not loaded and (shaped := static_gtfs.add_shapes(conn, feed)):
+                result["shapes_added"] = shaped
             # Buses and streetcars, also for a version loaded before they (or their
             # scheduled trips) were added, and without the light rail lines.
             if not surface.loaded(conn, feed.feed_version):

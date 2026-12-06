@@ -14,6 +14,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from psycopg.types.json import Jsonb
+
 from transit.bikeshare.parsing import FeedValidationError
 from transit.ttc.sources import LIGHT_RAIL_LINES, SUBWAY_ROUTE_TYPE
 
@@ -34,6 +36,9 @@ class StaticFeed:
     calendar_dates: list[dict] = field(default_factory=list)
     service_start: date | None = None
     service_end: date | None = None
+    # Each line's track, [lat, lon] points in direction 0 (line_shapes); empty when the
+    # feed has no shapes.txt.
+    shapes: dict[str, list[list[float]]] = field(default_factory=dict)
 
 
 def is_rapid_transit(route: dict) -> bool:
@@ -108,6 +113,7 @@ def parse(zip_bytes: bytes) -> StaticFeed:
             "service_id": r["service_id"],
             "direction_id": int(r["direction_id"]),
             "headsign": r.get("trip_headsign") or "",
+            "shape_id": r.get("shape_id") or "",
         }
         for r in _rows(archive, "trips.txt")
         if r["route_id"] in route_ids
@@ -211,6 +217,7 @@ def parse(zip_bytes: bytes) -> StaticFeed:
             }
             for r in _rows(archive, "calendar_dates.txt")
         ]
+    shapes = line_shapes(archive, trip_lookup, sequences, canonical)
     service_days = [c["start_date"] for c in calendar] + [c["end_date"] for c in calendar]
     service_days += [c["date"] for c in calendar_dates]
     return StaticFeed(
@@ -224,6 +231,61 @@ def parse(zip_bytes: bytes) -> StaticFeed:
         calendar_dates=calendar_dates,
         service_start=min(service_days, default=None),
         service_end=max(service_days, default=None),
+        shapes=shapes,
+    )
+
+
+def line_shapes(archive, trip_lookup, sequences, canonical) -> dict[str, list[list[float]]]:
+    """Each line's track: the shape most used by trips that run the line's full stop
+    pattern in direction 0, so a short turn's shorter shape is never chosen."""
+    if "shapes.txt" not in archive.namelist():
+        return {}
+    used: dict[str, Counter] = defaultdict(Counter)
+    for trip_id, stops in sequences.items():
+        trip = trip_lookup[trip_id]
+        key = (trip["route_id"], 0)
+        if trip["direction_id"] == 0 and trip["shape_id"] and key in canonical:
+            if tuple(stop for _, stop in sorted(stops)) == canonical[key]:
+                used[trip["route_id"]][trip["shape_id"]] += 1
+    chosen = {counts.most_common(1)[0][0]: route for route, counts in used.items()}
+    points: dict[str, list] = defaultdict(list)
+    for r in _rows(archive, "shapes.txt"):
+        if r["shape_id"] in chosen:
+            points[r["shape_id"]].append(
+                (
+                    int(r["shape_pt_sequence"]),
+                    round(float(r["shape_pt_lat"]), 6),
+                    round(float(r["shape_pt_lon"]), 6),
+                )
+            )
+    return {
+        chosen[shape]: [[lat, lon] for _, lat, lon in sorted(pts)]
+        for shape, pts in points.items()
+        if len(pts) >= 2
+    }
+
+
+def add_shapes(conn, feed: StaticFeed) -> list[str]:
+    """Store the line shapes a loaded version lacks (one loaded before shapes were kept).
+    Returns the line IDs added."""
+    with conn.transaction(), conn.cursor() as cur:
+        stored = {
+            r["route_id"]
+            for r in cur.execute(
+                "SELECT route_id FROM normalized.ttc_line_shapes WHERE feed_version = %s",
+                (feed.feed_version,),
+            ).fetchall()
+        }
+        missing = sorted(set(feed.shapes) - stored, key=int)
+        _insert_shapes(cur, feed.feed_version, feed, set(missing))
+    return missing
+
+
+def _insert_shapes(cur, v: str, feed: StaticFeed, route_ids: set[str]):
+    cur.executemany(
+        """INSERT INTO normalized.ttc_line_shapes (feed_version, route_id, path)
+           VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
+        [(v, route, Jsonb(path)) for route, path in feed.shapes.items() if route in route_ids],
     )
 
 
@@ -295,6 +357,7 @@ def _insert_lines(cur, v: str, feed: StaticFeed, route_ids: set[str]):
     stop_ids = {r["stop_id"] for r in line_stops}
     trips = [t for t in feed.trips if t["route_id"] in route_ids]
     trip_ids = {t["trip_id"] for t in trips}
+    _insert_shapes(cur, v, feed, route_ids)
     cur.executemany(
         """INSERT INTO normalized.ttc_routes
            (feed_version, route_id, short_name, long_name, color, text_color)

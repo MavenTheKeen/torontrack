@@ -161,96 +161,68 @@ function dockLevel(dock, mode) {
   return n === 0 ? "none" : n <= 2 ? "few" : "ok";
 }
 
-// A train's position is a fractional index into its line's stations: 2.5 is halfway from
-// the third station to the fourth. Lines are drawn as straight runs between stations with
-// a short rounded corner where they turn, as on a schematic transit map, and trains are
-// placed on the same shape. Each corner passes through its station and starts and ends up to
-// CORNER_M before and after the station (at most 45% of either neighbouring run), so a
-// station spacing of any size keeps its straight runs. Longitude is scaled by cos(latitude)
-// so lengths and corners are even on the map.
-const CURVE_K = Math.cos((43.7 * Math.PI) / 180);
-const CORNER_M = 220;
-const CORNER_STEPS = 6; // Points drawn on each half of a corner.
+// Each line's track (from /api/map): its GTFS shape where the feed has one, else straight
+// lines between its stations, with how far along it each station lies. A train's position
+// is a fractional index into its line's stations (2.5 is halfway from the third station
+// to the fourth), placed by distance along the track between those two stations.
+const lineTracks = new Map();
 
-function cornerCut(pts, k) {
-  // How far, as a share of each run, the corner at station k reaches: [into the run
-  // before, into the run after]. None at either end of the line.
-  if (k <= 0 || k >= pts.length - 1) return [0, 0];
-  const len = (a, b) => Math.hypot((b[0] - a[0]) * CURVE_K, b[1] - a[1]);
-  const before = len(pts[k - 1], pts[k]), after = len(pts[k], pts[k + 1]);
-  const cut = Math.min(CORNER_M / 111320, 0.45 * before, 0.45 * after);
-  return [before ? cut / before : 0, after ? cut / after : 0];
+function trackOf(line) {
+  const coords = line.path.map(([lat, lon]) => [lon, lat]);
+  const cum = [0];
+  for (let k = 1; k < coords.length; k++) {
+    const [a, b] = [coords[k - 1], coords[k]];
+    cum.push(cum[k - 1] + Math.hypot((b[0] - a[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (b[1] - a[1]) * 110540));
+  }
+  return { coords, cum, stops: line.station_measures || null };
 }
 
-function curveAt(pts, position) {
-  const n = pts.length;
-  if (n === 1) return pts[0];
+function trackMeasure(track, position) {
+  const n = track.stops.length;
   const p = Math.max(0, Math.min(n - 1, position));
   const i = Math.min(n - 2, Math.floor(p));
-  const t = p - i;
-  const lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-  // On the corner at station k, from s = 0 (where it leaves the run before) through the
-  // station itself at s = 0.5 to 1. Each half is a cubic curve that leaves the run along
-  // it and crosses the station heading from the corner's start to its end, so the line
-  // always passes through the station.
-  const corner = (k, s) => {
-    const [inShare, outShare] = cornerCut(pts, k);
-    const q = (c) => [c[0] * CURVE_K, c[1]];
-    const v = q(pts[k]), prev = q(pts[k - 1]), next = q(pts[k + 1]);
-    const from = lerp(v, prev, inShare), to = lerp(v, next, outShare);
-    const unit = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
-    const into = unit(prev, v), out = unit(v, next);
-    const across = Math.hypot(to[0] - from[0], to[1] - from[1]) > 1e-12 ? unit(from, to) : into;
-    const cubic = (b0, b1, b2, b3, u) => [0, 1].map((x) => (1 - u) ** 3 * b0[x] + 3 * (1 - u) ** 2 * u * b1[x] + 3 * (1 - u) * u ** 2 * b2[x] + u ** 3 * b3[x]);
-    const along = (a, d, l) => [a[0] + d[0] * l, a[1] + d[1] * l];
-    let c;
-    if (s <= 0.5) {
-      const l = Math.hypot(v[0] - from[0], v[1] - from[1]) / 3;
-      c = cubic(from, along(from, into, l), along(v, across, -l), v, s * 2);
-    } else {
-      const l = Math.hypot(to[0] - v[0], to[1] - v[1]) / 3;
-      c = cubic(v, along(v, across, l), along(to, out, -l), to, (s - 0.5) * 2);
-    }
-    return [c[0] / CURVE_K, c[1]];
-  };
-  const startShare = cornerCut(pts, i)[1], endShare = cornerCut(pts, i + 1)[0];
-  if (startShare && t < startShare) return corner(i, 0.5 + (0.5 * t) / startShare);
-  if (endShare && t > 1 - endShare) return corner(i + 1, (0.5 * (t - (1 - endShare))) / endShare);
-  return lerp(pts[i], pts[i + 1], t);
+  return n === 1 ? track.stops[0] : track.stops[i] + (track.stops[i + 1] - track.stops[i]) * (p - i);
 }
 
-function curveLine(pts, from = 0, to = pts.length - 1) {
-  const at = new Set([from, to]);
-  for (let i = Math.floor(from); i < Math.min(to, pts.length - 1); i++) {
-    const startShare = cornerCut(pts, i)[1], endShare = cornerCut(pts, i + 1)[0];
-    for (let s = 0; s <= CORNER_STEPS; s++) {
-      at.add(i + (startShare * s) / CORNER_STEPS);
-      at.add(i + 1 - (endShare * s) / CORNER_STEPS);
-    }
+function trackPoint(track, m) {
+  const { coords, cum } = track;
+  if (m <= 0) return coords[0];
+  if (m >= cum[cum.length - 1]) return coords[coords.length - 1];
+  let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] <= m) lo = mid;
+    else hi = mid;
   }
-  return [...at].filter((x) => x >= from && x <= to).sort((a, b) => a - b).map((x) => curveAt(pts, x));
+  const f = cum[hi] > cum[lo] ? (m - cum[lo]) / (cum[hi] - cum[lo]) : 0;
+  return [coords[lo][0] + (coords[hi][0] - coords[lo][0]) * f, coords[lo][1] + (coords[hi][1] - coords[lo][1]) * f];
 }
 
-// Each line's station coordinates, kept while the station coordinates stay the same.
-const linePoints = new WeakMap();
-
-function stationPoints(line, coords) {
-  let byLine = linePoints.get(coords);
-  if (!byLine) linePoints.set(coords, (byLine = new Map()));
-  if (!byLine.has(line.id)) {
-    const pts = line.stations.map((k) => coords.get(k));
-    byLine.set(line.id, pts.every(Boolean) ? pts : null);
-  }
-  return byLine.get(line.id);
+function trackSlice(track, from, to) {
+  const inside = track.coords.filter((_, k) => track.cum[k] > from && track.cum[k] < to);
+  return [trackPoint(track, from), ...inside, trackPoint(track, to)];
 }
 
 function trainPoint(line, train, coords) {
-  const pts = stationPoints(line, coords);
-  if (!pts) return null;
-  const [lon, lat] = curveAt(pts, train.position);
-  const ahead = curveAt(pts, train.position + 0.02), behind = curveAt(pts, train.position - 0.02);
-  const dx = (ahead[0] - behind[0]) * Math.cos((lat * Math.PI) / 180);
-  const dy = ahead[1] - behind[1];
+  const track = lineTracks.get(line.id);
+  let lon, lat, dx, dy;
+  if (track && track.stops && track.stops.length === line.stations.length) {
+    const m = trackMeasure(track, train.position);
+    [lon, lat] = trackPoint(track, m);
+    const ahead = trackPoint(track, m + 15), behind = trackPoint(track, m - 15);
+    dx = (ahead[0] - behind[0]) * Math.cos((lat * Math.PI) / 180);
+    dy = ahead[1] - behind[1];
+  } else {
+    // Before the map's own data has arrived: straight between the two stations.
+    const keys = line.stations;
+    const i = Math.max(0, Math.min(keys.length - 1, Math.floor(train.position)));
+    const a = coords.get(keys[i]), b = coords.get(keys[Math.min(keys.length - 1, i + 1)]);
+    if (!a || !b) return null;
+    const f = Math.max(0, Math.min(1, train.position - i));
+    [lon, lat] = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    dx = (b[0] - a[0]) * Math.cos((lat * Math.PI) / 180);
+    dy = b[1] - a[1];
+  }
   const len = Math.hypot(dx, dy) || 1;
   const side = DIRECTION_SIDE[train.direction_id] * TRAIN_OFFSET_M / 111320;
   return [lon + (-dy / len) * side / Math.cos((lat * Math.PI) / 180), lat + (dx / len) * side];
@@ -278,12 +250,14 @@ function circlePolygon(center, radiusM) {
 
 function networkFeatures(data) {
   const lines = featureCollection(
-    data.lines.map((l) => ({ type: "Feature", properties: { id: l.id, color: l.color || "#777" }, geometry: { type: "LineString", coordinates: curveLine(l.path.map(([lat, lon]) => [lon, lat])) } })),
+    data.lines.map((l) => ({ type: "Feature", properties: { id: l.id, color: l.color || "#777" }, geometry: { type: "LineString", coordinates: l.path.map(([lat, lon]) => [lon, lat]) } })),
   );
-  const terminals = new Set(data.lines.flatMap((l) => [l.path[0], l.path[l.path.length - 1]].map(([lat, lon]) => `${lat},${lon}`)));
+  lineTracks.clear();
+  for (const l of data.lines) lineTracks.set(l.id, trackOf(l));
+  const terminals = new Set(data.lines.flatMap((l) => (l.stations || []).length ? [l.stations[0], l.stations[l.stations.length - 1]] : []));
   const stations = featureCollection(
     data.stations.map((s) =>
-      point([s.lon, s.lat], { key: s.key, name: s.name, major: s.lines.length > 1 || terminals.has(`${s.lat},${s.lon}`), outages: s.outages.length }),
+      point([s.lon, s.lat], { key: s.key, name: s.name, major: s.lines.length > 1 || terminals.has(s.key), outages: s.outages.length }),
     ),
   );
   const entrances = featureCollection(
@@ -294,18 +268,19 @@ function networkFeatures(data) {
 
 // Stretches of line under an active TTC service alert (from /api/map), drawn as a band
 // of the status colour around the line; a stretch at one station runs halfway to each
-// neighbour. They follow the line's curve.
+// neighbour. They follow the line's track.
 const DISRUPTION_COLOURS = { no_service: "#d7263d", reduced_service: "#f5a300", delays: "#f5a300", modified_service: "#f5a300" };
 
 function disruptionFeatures(data) {
   return featureCollection(
     data.lines.flatMap((l) => {
-      const pts = l.path.map(([lat, lon]) => [lon, lat]);
+      const track = trackOf(l);
+      if (!track.stops) return [];
       return (l.disruptions || []).map((d) => {
-        const coords = d.from === d.to
-          ? curveLine(pts, Math.max(0, d.from - 0.5), Math.min(pts.length - 1, d.to + 0.5))
-          : curveLine(pts, d.from, d.to);
-        return { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { line: l.id, status: d.status } };
+        const last = track.stops.length - 1;
+        const from = trackMeasure(track, d.from === d.to ? Math.max(0, d.from - 0.5) : d.from);
+        const to = trackMeasure(track, d.from === d.to ? Math.min(last, d.to + 0.5) : d.to);
+        return { type: "Feature", geometry: { type: "LineString", coordinates: trackSlice(track, from, to) }, properties: { line: l.id, status: d.status } };
       });
     }),
   );

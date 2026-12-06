@@ -1,6 +1,7 @@
 """Read-only queries behind the public API. Every function takes a connection and the
 current time, so results are deterministic in tests."""
 
+import itertools
 import math
 import re
 from datetime import datetime, timedelta
@@ -677,7 +678,73 @@ def map_network(conn, version: str) -> dict:
     ):
         if r["station_key"] in stations:
             stations[r["station_key"]]["stop_ids"] = r["stop_ids"]
-    return {"paths": paths, "keys": keys, "stations": list(stations.values())}
+    # The real track where the feed has it; else straight lines between the stations.
+    measures = {}
+    for r in conn.execute(
+        "SELECT route_id, path FROM normalized.ttc_line_shapes WHERE feed_version = %s",
+        (version,),
+    ):
+        route = r["route_id"]
+        if route in paths:
+            found = station_measures(r["path"], paths[route])
+            if found is not None:
+                paths[route], measures[route] = r["path"], found
+    for route, path in paths.items():
+        if route not in measures:
+            measures[route] = station_measures(path, path)
+    return {
+        "paths": paths,
+        "measures": measures,
+        "keys": keys,
+        "stations": list(stations.values()),
+    }
+
+
+SHAPE_TOLERANCE_M = 250  # A station farther than this from the track means a wrong shape.
+
+
+def station_measures(path: list[list[float]], points: list[list[float]]) -> list[float] | None:
+    """How far along `path` ([lat, lon] points) each station in `points` lies, in metres,
+    in order: each station is placed at the nearest point of the track at or after the
+    previous station, so a line that doubles back (Line 1 at Union) places each station on
+    its own side. None if a station is too far from the track."""
+    lat0 = math.radians(path[0][0])
+    xy = [(lon * 111320 * math.cos(lat0), lat * 110540) for lat, lon in path]
+    cumulative = [0.0]
+    for a, b in itertools.pairwise(xy):
+        cumulative.append(cumulative[-1] + math.dist(a, b))
+    result, segment = [], 0
+    for lat, lon in points:
+        p = (lon * 111320 * math.cos(lat0), lat * 110540)
+        best = None
+        for i in range(segment, len(xy) - 1):
+            (ax, ay), (bx, by) = xy[i], xy[i + 1]
+            length = (bx - ax) ** 2 + (by - ay) ** 2
+            t = (
+                0.0
+                if not length
+                else max(
+                    0.0, min(1.0, ((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / length)
+                )
+            )
+            if i == segment and result:
+                t = max(t, _share(result[-1], cumulative, i))
+            distance = math.dist(p, (ax + (bx - ax) * t, ay + (by - ay) * t))
+            if best is None or distance < best[0] - 1e-6:
+                best = (distance, i, t)
+        if best is None or best[0] > SHAPE_TOLERANCE_M:
+            return None
+        _, segment, t = best
+        result.append(
+            round(cumulative[segment] + (cumulative[segment + 1] - cumulative[segment]) * t, 1)
+        )
+    return result
+
+
+def _share(measure: float, cumulative: list[float], i: int) -> float:
+    """Where `measure` falls within segment i, from 0 to 1."""
+    length = cumulative[i + 1] - cumulative[i]
+    return 0.0 if not length else max(0.0, min(1.0, (measure - cumulative[i]) / length))
 
 
 LINE_NAMED = re.compile(r"\bLine (\d+)\b")

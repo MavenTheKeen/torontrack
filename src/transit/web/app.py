@@ -648,6 +648,9 @@ def create_app(
                         **line,
                         "status": by_line[line["id"]],
                         "path": network["paths"][line["id"]],
+                        # Metres along `path` of each station, in the line's order.
+                        "station_measures": network["measures"][line["id"]],
+                        "stations": network["keys"][line["id"]],
                         "disruptions": (
                             []
                             if by_line[line["id"]]["status"] == "unknown"
