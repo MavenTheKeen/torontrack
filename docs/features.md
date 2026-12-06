@@ -29,6 +29,12 @@ docks show live bikes and free docks.
 Location is optional. When it is switched on, the map lists the nearest stations, stops
 and docks; the position stays in the browser and is never sent to the server.
 
+Subway lines follow TTC's published track shapes. A stretch of line under a TTC service
+alert is drawn as a band around the line: red for no service, with the line broken, and
+amber for delays, reduced or modified service ([map](map.md#disrupted-stretches-of-line)).
+Buses and streetcars running bunched are ringed. A small key explains the Bike Share
+colours when docks are shown.
+
 The basemap is built from OpenStreetMap and served by the application itself, so the
 browser makes no requests to a third-party map service.
 
@@ -52,7 +58,8 @@ times in 10, from how those rides ran over the last four weeks
 does not need the visitor's location. Each mode of travel can be switched off. Subway
 rides name the entrance to use and the exit to take. Step-free trips use only accessible
 stations, and a trip through a station with an elevator out of service carries the TTC's
-alert.
+alert. Rides that depend on the last train of the night, or one within 20 minutes of it,
+are flagged ([last trains](planner.md)).
 
 A planned trip can be followed step by step: walking turns, where to board, a live
 arrival estimate while waiting for a TTC bus or streetcar, and the stops left on each
@@ -67,7 +74,10 @@ ride ([trip guidance](navigation.md)). The site can be installed to a phone's ho
 The status page lists current TTC disruptions, a diagram of each subway line with
 estimated train positions, and arrivals at every station. When trains stop appearing at
 consecutive platforms for much longer than the scheduled interval, the line is marked as
-a possible delay, labelled as not confirmed by the TTC.
+a possible delay, labelled as not confirmed by the TTC. Each station page lists today's
+first and last train in each direction. Planned subway closures can be subscribed to as a
+calendar feed (`/calendar/closures.ics`) from the Status page. The header shows how old
+each page's data is and marks it when a source is behind.
 
 Stations, stops and lines can be saved with the Save button on their page or map panel.
 Saved items head the status page with their next arrivals or line status. They are kept
@@ -102,6 +112,11 @@ network and the routes with the most and least extra wait, on this project's own
 the change from the month before and TTC's delay log once published
 ([report card](reliability.md#monthly-report-card)).
 
+The day replay (`#/replay`) draws every train on a line, in one direction, over three
+hours of any of the last 90 days, as a time-distance chart: each train is a line from
+station to station, and gaps over twice the station's usual and over eight minutes are
+marked ([day replay](reliability.md#day-replay)).
+
 ## Bike Share
 
 Each dock shows live availability and a summary of its trips over the last twelve months:
@@ -128,6 +143,8 @@ The map's fourth kind plays the next twelve hours of forecast precipitation and 
 the wind drawn as moving particles, or the last hour of rain and snow radar. It shows the
 air quality at each Toronto station and opens the forecast, with an hourly chart and what
 the findings say the coming weather tends to do ([weather map](weather.md#weather-map)).
+The circles are the Air Quality Health Index, labelled on the map with a key to its
+ranges, and the forecast panel explains what each range means.
 
 ![The weather map: wind particles over Toronto and the air quality at a station](screenshots/map-weather.png)
 
@@ -150,7 +167,10 @@ patios, and today's events with major venues highlighted
 
 A Findings page compares the sources side by side: rain and Bike Share use, snow and
 subway delays, the causes of subway delay, potholes after freeze-thaw, beach water quality
-after rain, and inspection results by how long a place has been open. Each finding shows
+after rain, inspection results by how long a place has been open, scheduled bus and
+streetcar service never seen on the live feed, Line 1 downtown gaps on major event
+evenings, and how far off TTC's countdown is 10, 5 and 2 minutes before arrival. A
+finding appears once enough data has been collected for it. Each finding shows
 its chart, method and period ([findings](findings.md)).
 
 ![The findings page: Bike Share trips on wet and dry days by temperature](screenshots/site-findings.png)
@@ -175,7 +195,8 @@ with its date and infractions, a timeline of earlier results, and the earlier in
 
 A line's page offers **Notify me**: the browser shows a notification when that line's
 reported status changes and when it returns to normal, with no account
-([alerts](alerts.md#notifications-for-visitors)).
+([alerts](alerts.md#notifications-for-visitors)). On weekday mornings, a saved line that
+runs worse than usual brings a commute check.
 
 ## Data tracker
 
@@ -208,6 +229,15 @@ The pipeline page shows the health of every feed and job: when each last succeed
 many runs it completed against how many were expected, how old the newest data is, and
 how many records validation rejected or flagged in the last hour, with the reasons
 ([site and API](site.md)).
+
+## Public API
+
+The Developers page (`#/developers`) lists the public endpoints by group, with a live
+example of each, the rate limit and the attribution each source requires. Listed
+endpoints, `/health`, the open-data files, the closures calendar and the line status
+badges (`/badge/line/{line}.svg`) may be read from other sites. Endpoints whose sources do
+not allow passing data on (Ticketmaster listings, Metrolinx data) or that are costly (trip
+planning) are marked site-only ([site and API](site.md#public-api)).
 
 ## Open data
 

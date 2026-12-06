@@ -28,15 +28,26 @@ weather, built entirely on open data and tracked continuously since October 2026
 ### Transit
 - A live map of TTC subway trains, buses and streetcars, GO Transit trains, and Brampton
   Transit, MiWay, YRT and Viva buses, and Bike Share stations, with smooth estimated
-  motion between feed updates.
-- Station and stop panels with arrival predictions, elevator and escalator status,
-  entrances, and service alerts, including Lines 5 Eglinton and 6 Finch West.
+  motion between feed updates. Subway lines follow TTC's published track shapes.
+- Stretches of line under a TTC service alert drawn on the map: red where there is no
+  service, amber for delays or reduced service. Buses and streetcars running bunched are
+  ringed.
+- Station and stop panels with arrival predictions, the first and last train each way,
+  elevator and escalator status, entrances, and service alerts, including Lines 5
+  Eglinton and 6 Finch West.
 - A trip planner for Toronto, Brampton, Mississauga and York Region, using live trip
   updates and a recommended departure time to arrive on time about nine times in ten.
+  Step-free trips avoid stations with an elevator out of service, and rides that depend
+  on the last train of the night are flagged.
 - Reliability of every subway line and surface route: measured gaps between vehicles,
   delay incidents ranked by minutes lost, 90th percentile waits, scheduled trips that
   never ran, and a monthly report card.
-- A Status page with current service problems and saved stations, stops and lines.
+- A day replay: every train on a line over three hours of any of the last 90 days, drawn
+  as a time-distance chart with long gaps marked.
+- A Status page with current service problems, saved stations, stops and lines, and a
+  calendar feed of planned subway closures to subscribe to.
+- Line notifications in the browser, with no account, and a weekday morning check when
+  a saved line runs worse than usual.
 
 ### Food
 - A food map of about 14,000 restaurants, cafés, bars and bakeries, filterable by kind,
@@ -48,26 +59,43 @@ weather, built entirely on open data and tracked continuously since October 2026
 - A City map of drop-in skating and swimming today at city rinks, pools and community
   centres, beach water quality, CaféTO patios, and today's events, with major venues
   highlighted.
-- An Events page of concerts, games, shows and city festivals, with the nearest station.
-- Address cards with the next garbage, Green Bin and recycling collection, road work nearby, and
-  recent 311 requests in the ward, saved in the browser only.
+- An Events page of concerts, games, shows and city festivals over two weeks, each with
+  the nearest station, walking time, the last train home and any trouble on the line,
+  filters for evenings and events nearby, and calendar files.
+- Address cards with the next garbage, Green Bin and recycling collection, road work
+  nearby, and recent 311 requests in the ward, saved in the browser only.
 
 ### Weather
 - A weather map with animated wind, a twelve-hour precipitation forecast, the last hour
-  of radar, and the Air Quality Health Index at each Toronto station.
-- A forecast card with conditions, warnings, and what the data says the coming weather
-  tends to do to Bike Share, subway delays, beaches and potholes.
+  of radar, and the Air Quality Health Index at each Toronto station, with a key to what
+  its values mean.
+- A forecast card with conditions, warnings, an hourly chart, and what the data says the
+  coming weather tends to do to Bike Share, subway delays, beaches and potholes.
 
 ### Findings
-- A Findings page with analyses across the collected data, recomputed from the database: how rain affects Bike Share, how snow affects subway delays, the main causes of
-  delays, when potholes are reported, beach safety after rain, and inspection results by
-  how long a place has been open.
+- A Findings page with analyses across the collected data, recomputed from the database:
+  how rain affects Bike Share, how snow affects subway delays, the main causes of delays,
+  when potholes are reported, beach safety after rain, inspection results by how long a
+  place has been open, bus and streetcar service missing from the live feed, downtown
+  subway gaps on major event evenings, and how accurate TTC's countdown is 10, 5 and 2
+  minutes out.
+- The year in data: the year's highlights from every source on one page.
+
+### Public API and open data
+- A Developers page listing about 40 public endpoints with live examples. Public
+  endpoints, the open-data files, the closures calendar and line status badges can be
+  read from other sites; sources whose terms do not allow passing data on stay site-only.
+- Line status badges as SVG images for READMEs and other sites.
+- Daily Parquet and CSV downloads, a live tracker of every record the site holds, and a
+  pipeline page showing feed health and validation results.
 
 ### Platform
-- An installable web app that opens saved pages offline.
+- An installable web app that opens saved pages offline, with each page showing how old
+  its data is.
 - Light and dark themes, a layout built for phones, and no third-party requests from the
   browser; map tiles, fonts and images are all served by the site itself.
-- Data downloads and a pipeline page showing feed health and validation results.
+- Every page checked in a phone-sized browser with accessibility tests on every push, and
+  the live site checked from outside every 15 minutes.
 
 See the [full feature list](docs/features.md) for details.
 
@@ -79,10 +107,14 @@ See the [full feature list](docs/features.md) for details.
 - **Visible validation.** Each TTC snapshot goes through more than a dozen checks that
   reject or flag records, and every rejected or flagged record is stored with its reason. The pipeline page shows, per
   feed, how many distinct records were rejected or flagged in the last hour and why.
+- **Track shapes with stations placed in order.** Each station is placed at the nearest
+  point of its line's GTFS shape at or after the previous station, so a line that doubles
+  back, as Line 1 does at Union, keeps each station on its own side; trains are then
+  placed by distance along the track.
 - **Data-aware health checks.** A job that ran five minutes ago can still be
   loading day-old data or missing a third of its runs. Each check combines time since the
   last success, the share of expected runs completed, and the age of the newest record.
-- **Tests on recorded responses.** More than 400 tests run on recorded TTC, Bike Share and
+- **Tests on recorded responses.** More than 450 tests run on recorded TTC, Bike Share and
   city responses, including PostgreSQL integration tests and a full dbt build, in GitHub
   Actions on every push.
 
@@ -117,6 +149,9 @@ Problems found in the source data, and how each is handled:
 - **The 2025 Bike Share ridership files** repeat the start station's name as the end
   station's name in 6.8 million of 7.8 million trips, so all joins use station IDs
   ([ridership](docs/bikeshare.md#ridership-every-trip)).
+- **TTC alerts list every line at an interchange.** A Line 5 closure from Mount Dennis
+  to Kennedy is also tagged with Lines 1 and 2, whose platforms are at its interchanges.
+  An alert counts against the lines its text names.
 - **TTC's official delay log** truncates station names to 22 characters and uses former
   names; 99.4% of incidents with a gap in service are still matched to a station
   ([delay log](docs/ttc.md#official-delay-log)).
