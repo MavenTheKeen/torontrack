@@ -643,10 +643,11 @@ def map_network(conn, version: str) -> dict:
            ORDER BY ls.route_id::int, ls.stop_order""",
         (version,),
     ).fetchall()
-    paths, stations = {}, {}
+    paths, keys, stations = {}, {}, {}
     for r in rows:
         point = [round(r["lat"], 5), round(r["lon"], 5)]
         paths.setdefault(r["route_id"], []).append(point)
+        keys.setdefault(r["route_id"], []).append(r["station_key"])
         station = stations.setdefault(
             r["station_key"],
             {
@@ -667,7 +668,43 @@ def map_network(conn, version: str) -> dict:
     ):
         if r["station_key"] in stations:
             stations[r["station_key"]]["stop_ids"] = r["stop_ids"]
-    return {"paths": paths, "stations": list(stations.values())}
+    return {"paths": paths, "keys": keys, "stations": list(stations.values())}
+
+
+LINE_NAMED = re.compile(r"\bLine (\d+)\b")
+
+
+def line_disruptions(network: dict, alerts: list[dict]) -> dict[str, list[dict]]:
+    """Where on each line an active TTC service alert applies, for colouring the map:
+    `from` and `to` are indexes into the line's path (its stations in order), equal for
+    an alert at one station. An alert naming no stations covers the whole line. An alert
+    whose text names lines ("Line 1 Yonge-University: ...") is drawn only on those, so
+    a Line 1 closure is not drawn at the Line 5 platforms of an interchange it lists."""
+    stops_of = {s["key"]: set(s.get("stop_ids", [])) for s in network["stations"]}
+    result: dict[str, list[dict]] = {}
+    for a in alerts:
+        if a["kind"] != "service" or a["timing"] != "active" or a["status"] not in STATUS_ORDER:
+            continue
+        named = set(LINE_NAMED.findall(a["header"] or ""))
+        alert_stops = set(a["stop_ids"] or [])
+        for line in a["lines"]:
+            keys = network["keys"].get(line)
+            if not keys or (named and line not in named):
+                continue
+            if alert_stops:
+                hit = [i for i, key in enumerate(keys) if stops_of.get(key, set()) & alert_stops]
+                if not hit:
+                    continue
+                span = (min(hit), max(hit))
+            else:
+                span = (0, len(keys) - 1)
+            result.setdefault(line, []).append(
+                {"from": span[0], "to": span[1], "status": a["status"], "summary": a["header"]}
+            )
+    for spans in result.values():
+        # The most severe last, so it is drawn on top.
+        spans.sort(key=lambda d: -STATUS_ORDER.index(d["status"]))
+    return result
 
 
 def bike_docks(conn, now: datetime) -> dict:

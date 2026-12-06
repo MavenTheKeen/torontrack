@@ -169,6 +169,20 @@ Map data © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright). Basemap tiles by
 Protomaps.
 
+### Disrupted stretches of line
+
+Each line in `/api/map` lists `disruptions`: where an active TTC service alert applies,
+as `from` and `to` indexes into the line's `path` (its stations in order), with the
+alert's `status` and header. The stations come from the alert's stops; an alert at one
+station has `from` equal to `to`, and one naming no stations covers the whole line. An
+alert whose text names lines ("Line 1 Yonge-University: ...") is drawn only on those, so
+a Line 1 closure that lists the Line 5 platforms at Eglinton is not drawn on Line 5. None
+are listed while the alert feed is stale.
+
+The map draws each stretch as a band around the line: red for no service, with the line
+itself broken, and amber for delays, reduced or modified service. A stretch at one
+station runs halfway to each neighbouring station.
+
 ### Bunched buses and streetcars
 
 `/api/vehicles` also lists `bunched`: pairs of TTC vehicles on the same route pattern less

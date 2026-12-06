@@ -641,9 +641,19 @@ def create_app(
                 station["entrances"] = entrances.get(s["key"], [])
                 station["bike_parking"] = bike_parking.get(s["key"])
                 stations.append(station)
+            disruptions = queries.line_disruptions(network, alerts)
             return {
                 "lines": [
-                    {**line, "status": by_line[line["id"]], "path": network["paths"][line["id"]]}
+                    {
+                        **line,
+                        "status": by_line[line["id"]],
+                        "path": network["paths"][line["id"]],
+                        "disruptions": (
+                            []
+                            if by_line[line["id"]]["status"] == "unknown"
+                            else disruptions.get(line["id"], [])
+                        ),
+                    }
                     for line in static["lines"]
                 ],
                 "stations": stations,

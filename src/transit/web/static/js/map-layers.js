@@ -213,7 +213,27 @@ function networkFeatures(data) {
   const entrances = featureCollection(
     data.stations.flatMap((s) => (s.entrances || []).map((e) => point(e.point, { id: `${s.key}|${e.id}`, name: e.name, step_free: e.step_free }))),
   );
-  return { lines, stations, entrances };
+  return { lines, stations, entrances, disruptions: disruptionFeatures(data) };
+}
+
+// Stretches of line under an active TTC service alert (from /api/map), drawn as a band
+// of the status colour around the line; a stretch at one station runs halfway to each
+// neighbour.
+const DISRUPTION_COLOURS = { no_service: "#d7263d", reduced_service: "#f5a300", delays: "#f5a300", modified_service: "#f5a300" };
+
+function disruptionFeatures(data) {
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  return featureCollection(
+    data.lines.flatMap((l) => {
+      const pts = l.path.map(([lat, lon]) => [lon, lat]);
+      return (l.disruptions || []).map((d) => {
+        const coords = d.from === d.to
+          ? [d.from > 0 ? mid(pts[d.from - 1], pts[d.from]) : pts[d.from], pts[d.from], d.to < pts.length - 1 ? mid(pts[d.to], pts[d.to + 1]) : pts[d.to]]
+          : pts.slice(d.from, d.to + 1);
+        return { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { line: l.id, status: d.status } };
+      });
+    }),
+  );
 }
 
 function dockFeatures(data, mode) {

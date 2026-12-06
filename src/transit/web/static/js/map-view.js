@@ -10,6 +10,7 @@ function addOverlayLayers(map, data) {
   const { lines: lineFc, stations, entrances } = networkFeatures(data);
   const c = prefersDark() ? { casing: "#14161b", stationFill: "#1c1f25", stationStroke: "#eef1f8", label: "#eef1f8", halo: "#14161b", trainStroke: "#ffffff" } : { casing: "#ffffff", stationFill: "#ffffff", stationStroke: "#141d3b", label: "#141d3b", halo: "#ffffff", trainStroke: "#141d3b" };
   map.addSource("lines", { type: "geojson", data: lineFc });
+  map.addSource("disruptions", { type: "geojson", data: disruptionFeatures(data) });
   map.addSource("stations", { type: "geojson", data: stations, maxzoom: POINTS_MAXZOOM, buffer: 0 });
   map.addSource("docks", { type: "geojson", data: dockFeatures(data, mapState.mode), maxzoom: POINTS_MAXZOOM, buffer: 0 });
   // Subway trains, buses and streetcars, and regional trains (moveVehicles), told apart by
@@ -19,7 +20,14 @@ function addOverlayLayers(map, data) {
   map.addSource("selected", { type: "geojson", data: featureCollection([]) });
   addMapIcons(map);
   map.addLayer({ id: "line-casing", type: "line", source: "lines", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.casing, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 16, 12] } });
+  map.addLayer({ id: "line-disruption", type: "line", source: "disruptions", layout: { "line-cap": "round", "line-join": "round" }, paint: {
+    "line-color": ["match", ["get", "status"], ...Object.entries(DISRUPTION_COLOURS).flat(), DISRUPTION_COLOURS.delays],
+    "line-width": ["interpolate", ["linear"], ["zoom"], 10, 9, 16, 22], "line-opacity": 0.9,
+  } });
   map.addLayer({ id: "line", type: "line", source: "lines", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 8] } });
+  map.addLayer({ id: "line-gap", type: "line", source: "disruptions", filter: ["==", ["get", "status"], "no_service"], paint: {
+    "line-color": c.casing, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.5, 16, 4], "line-dasharray": [1.5, 2],
+  } });
   map.addLayer({ id: "docks", type: "circle", source: "docks", minzoom: 13, maxzoom: 15.5, paint: {
     "circle-color": ["match", ["get", "level"], ...Object.entries(DOCK_COLOURS).flat(), DOCK_COLOURS.unknown],
     "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 14, 4.5, 15.5, 6],
@@ -101,7 +109,7 @@ function applyLayerToggles(map) {
   show(["eats-cluster", "eats-count", "eats", "eats-label", "eats-notable"], mapState.kind === "food");
   show(["food-other"], mapState.kind === "food" && mapState.food.other);
   // The food map leaves out the subway lines and stations as well as every transit layer.
-  show(["line-casing", "line", "stations", "station-label"], mapState.kind === "transit");
+  show(["line-casing", "line-disruption", "line", "line-gap", "stations", "station-label"], mapState.kind === "transit");
   show(["trains", "trains-halo", "trains-dot"], layers.trains);
   show(["regional-line", "regional-line-casing", "regional-stations", "regional-station-label", "regional-trains"], layers.regional);
   show(["vehicles", "vehicle-heading", "vehicle-icon", "vehicle-label", "bus-stops", "route-path", "route-path-casing"], layers.buses);
@@ -528,6 +536,7 @@ async function refreshNetwork(view) {
     view.coords = coordsOf(view.data);
     const network = networkFeatures(view.data);
     view.map.getSource("stations").setData(network.stations);
+    view.map.getSource("disruptions").setData(network.disruptions);
     view.map.getSource("entrances").setData(network.entrances);
     view.map.getSource("docks").setData(dockFeatures(view.data, mapState.mode));
     refreshRoads(view);
@@ -571,6 +580,8 @@ function mapLegend() {
       surface.map(([mode, label]) => legendRow(badgeEl(surfaceGlyph(mode), SURFACE_COLOURS[mode], "#ffffff", { size: 22 }), `${label}, with the pointer showing its heading`)),
       legendRow(el("span", { class: "swatch-pill" }, "LW"), "Regional train, live where Metrolinx reports it, else by timetable"),
       legendRow(el("span", { class: "swatch-station", "aria-hidden": "true" }), "Station"),
+      legendRow(el("span", { class: "swatch-disruption no-service", "aria-hidden": "true" }), "Stretch of line with no service (TTC alert)"),
+      legendRow(el("span", { class: "swatch-disruption delays", "aria-hidden": "true" }), "Stretch of line with delays, reduced or modified service (TTC alert)"),
       legendRow(badgeEl("elevator", OUTAGE_COLOUR, "#141d3b", { size: 20 }), "Elevator or escalator out of service"),
       legendRow(el("span", { class: "swatch-bunched", "aria-hidden": "true" }), "Bus or streetcar running bunched: under 90 seconds behind another on a route scheduled 6 or more minutes apart"),
     ),
