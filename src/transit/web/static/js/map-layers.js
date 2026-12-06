@@ -161,36 +161,56 @@ function dockLevel(dock, mode) {
   return n === 0 ? "none" : n <= 2 ? "few" : "ok";
 }
 
-// A train's position is a fractional index into its line's stations; place it on the
-// straight segment between them, nudged to its direction's side.
-// Lines are drawn as a smooth curve through their stations (a centripetal Catmull-Rom
-// spline, which does not loop or overshoot between unevenly spaced stations), and trains
-// are placed on the same curve: `position` 2.5 is halfway along the curve from station 2
-// to station 3. Longitude is scaled by cos(latitude) so the curve bends evenly on the map.
+// A train's position is a fractional index into its line's stations: 2.5 is halfway from
+// the third station to the fourth. Lines are drawn as straight runs between stations with
+// a short rounded corner where they turn, as on a schematic transit map, and trains are
+// placed on the same shape. Each corner is a quadratic curve that starts and ends up to
+// CORNER_M before and after the station (at most 45% of either neighbouring run), so a
+// station spacing of any size keeps its straight runs. Longitude is scaled by cos(latitude)
+// so lengths and corners are even on the map.
 const CURVE_K = Math.cos((43.7 * Math.PI) / 180);
-const CURVE_STEPS = 8; // Points drawn per station-to-station stretch.
+const CORNER_M = 220;
+const CORNER_STEPS = 6; // Points drawn on each half of a corner.
+
+function cornerCut(pts, k) {
+  // How far, as a share of each run, the corner at station k reaches: [into the run
+  // before, into the run after]. None at either end of the line.
+  if (k <= 0 || k >= pts.length - 1) return [0, 0];
+  const len = (a, b) => Math.hypot((b[0] - a[0]) * CURVE_K, b[1] - a[1]);
+  const before = len(pts[k - 1], pts[k]), after = len(pts[k], pts[k + 1]);
+  const cut = Math.min(CORNER_M / 111320, 0.45 * before, 0.45 * after);
+  return [before ? cut / before : 0, after ? cut / after : 0];
+}
 
 function curveAt(pts, position) {
   const n = pts.length;
   if (n === 1) return pts[0];
   const p = Math.max(0, Math.min(n - 1, position));
   const i = Math.min(n - 2, Math.floor(p));
-  const q = (k) => [pts[k][0] * CURVE_K, pts[k][1]];
-  const p1 = q(i), p2 = q(i + 1);
-  const p0 = i > 0 ? q(i - 1) : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
-  const p3 = i + 2 < n ? q(i + 2) : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
-  const knot = (a, b) => Math.max(Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])), 1e-9);
-  const t1 = knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3);
-  const u = t1 + (t2 - t1) * (p - i);
-  const mix = (a, b, ta, tb) => [((tb - u) * a[0] + (u - ta) * b[0]) / (tb - ta), ((tb - u) * a[1] + (u - ta) * b[1]) / (tb - ta)];
-  const a1 = mix(p0, p1, 0, t1), a2 = mix(p1, p2, t1, t2), a3 = mix(p2, p3, t2, t3);
-  const c = mix(mix(a1, a2, 0, t2), mix(a2, a3, t1, t3), t1, t2);
-  return [c[0] / CURVE_K, c[1]];
+  const t = p - i;
+  const lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  // On the corner at station k, from s = 0 (where it leaves the run before) to 1.
+  const corner = (k, s) => {
+    const [inShare, outShare] = cornerCut(pts, k);
+    const from = lerp(pts[k], pts[k - 1], inShare), to = lerp(pts[k], pts[k + 1], outShare);
+    return lerp(lerp(from, pts[k], s), lerp(pts[k], to, s), s);
+  };
+  const startShare = cornerCut(pts, i)[1], endShare = cornerCut(pts, i + 1)[0];
+  if (startShare && t < startShare) return corner(i, 0.5 + (0.5 * t) / startShare);
+  if (endShare && t > 1 - endShare) return corner(i + 1, (0.5 * (t - (1 - endShare))) / endShare);
+  return lerp(pts[i], pts[i + 1], t);
 }
 
 function curveLine(pts, from = 0, to = pts.length - 1) {
-  const steps = Math.max(1, Math.ceil((to - from) * CURVE_STEPS));
-  return Array.from({ length: steps + 1 }, (_, s) => curveAt(pts, from + ((to - from) * s) / steps));
+  const at = new Set([from, to]);
+  for (let i = Math.floor(from); i < Math.min(to, pts.length - 1); i++) {
+    const startShare = cornerCut(pts, i)[1], endShare = cornerCut(pts, i + 1)[0];
+    for (let s = 0; s <= CORNER_STEPS; s++) {
+      at.add(i + (startShare * s) / CORNER_STEPS);
+      at.add(i + 1 - (endShare * s) / CORNER_STEPS);
+    }
+  }
+  return [...at].filter((x) => x >= from && x <= to).sort((a, b) => a - b).map((x) => curveAt(pts, x));
 }
 
 // Each line's station coordinates, kept while the station coordinates stay the same.

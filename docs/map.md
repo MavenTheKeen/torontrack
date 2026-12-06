@@ -169,14 +169,15 @@ Map data © OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright). Basemap tiles by
 Protomaps.
 
-### Subway line curves
+### Subway line shape
 
-The feeds give no track geometry for the subway, so each line is drawn through its
-stations as a centripetal Catmull-Rom spline (longitude scaled by the cosine of the
-latitude), which curves between stations without looping or overshooting where they are
-unevenly spaced. Trains are placed on the same curve: a position of 2.5 is halfway along
-it from the third station to the fourth. The curve passes through every station but is
-not the track's exact route.
+The feeds give no track geometry for the subway, so each line is drawn as straight runs
+between its stations with a short rounded corner where it turns, in the manner of a
+schematic transit map but with every station at its real position. A corner starts and
+ends up to 220 m before and after the station, and never more than 45% of either
+neighbouring run, so closely spaced stations keep straight runs between them. Trains are
+placed on the same shape: a position of 2.5 is halfway from the third station to the
+fourth.
 
 ### Disrupted stretches of line
 
