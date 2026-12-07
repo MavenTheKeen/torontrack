@@ -2,10 +2,14 @@
 
 The Findings page (`#/findings`, `GET /api/findings`; charts draw in as they scroll into
 view unless motion is reduced) compares the sources collected here
-and states what they show, each with its method, period and sources. Findings are
+and states what they show, each with its method, period and sources. Each finding carries
+a headline number (`stat`), shown on its card and in a row of tiles at the top of the
+page that link to the card, and its chart may mark one bar (`highlight`) as the one the
+headline is about. Findings are
 computed from the database by `transit.findings` and cached for an hour. A finding whose
 data is missing or too thin is left out rather than shown with a weak number, and the
-wording follows the result: a small difference is reported as no clear difference.
+wording follows the result: a small difference is reported as no clear difference, or,
+where no difference would not be worth reading, the finding is left out.
 
 Weather for every finding comes from ECCC's hourly observations at Toronto City
 (6158355), summed into Toronto calendar days; a day counts only with at least 20 reported
@@ -19,6 +23,9 @@ hours of temperature and precipitation. The hourly history was backfilled from J
 | Causes of subway delay | TTC subway delay log | Delay minutes by the TTC's cause code and description; the eight largest. |
 | Potholes and freeze-thaw | 311 requests from 2021, daily weather | Pothole requests per month against the days in the previous month with a low below and a high above 0 °C; Pearson's r. A request is not a measured pothole. |
 | Beaches and rain | Beach samples from 2021, daily weather | Share of beach days over Toronto's E. coli standard (100 per 100 mL, geometric mean of sites) by the previous day's rain downtown. |
-| Inspection results and age | DineSafe inspections of the last two years, business licences | Share of inspections not passed by years licensed at the address. Places that closed are missing, so older places are survivors; the result is a difference, not a cause. |
+| Inspection results and age | DineSafe inspections of the last two years, business licences | Share of inspections not passed by years licensed at the address. Places that closed are missing, so older places are survivors; the result is a difference, not a cause. Left out when the youngest and oldest groups differ by under two points. |
+| Rain and TTC service | Measured bus, streetcar and subway gaps since October 2026, daily weather | Share of bus and streetcar gaps that were long (over twice the scheduled headway) and the average gap between subway trains, on wet weekdays (1 mm or more) against dry ones. Shown once each has 10 days. |
+| Bus bunching | Measured bus and streetcar gaps since October 2026 | Share of arrivals at a stop less than a quarter of the scheduled headway after the vehicle before, by route; routes with at least 20,000 measured gaps over 28 days or more. |
+| Elevator outages | TTC elevator alerts since October 2026 | Hours each station's elevators were listed as out of service, from the first poll that listed an alert to the first that did not; outages already listed when collection began count from then. |
 | Arena and stadium crowds | Measured Line 1 gaps, venue start times kept from Ticketmaster listings since December 2026 | Median gap between trains at Union, St Andrew and King from 8 p.m., on evenings when an event at Scotiabank Arena, Rogers Centre or Coca-Cola Coliseum started 2 to 4 hours earlier, against other evenings. Shown once there are 10 event evenings. |
-| Countdown accuracy | TTC subway predictions, kept at 10, 5 and 2 minutes before each arrival since December 2026 | Share of arrivals within a minute of what the countdown said at each lead, over the last 28 days; the arrival is the final prediction of a visit the train completed. Shown once each lead has 1,000 arrivals. |
+| Countdown accuracy | TTC subway predictions, kept at 10, 5 and 2 minutes before each arrival since December 2026 | Median minutes between the 2-minute countdown and the arrival, by line, and the share of arrivals within a minute of the countdown at each lead, over the last 28 days; the arrival is the final prediction of a visit the train completed. Shown once there are 7 days and 1,000 arrivals per line. |

@@ -466,6 +466,7 @@ function findingChart(c) {
     : null;
   if (c.kind === "hbars") {
     return el("div", { class: "finding-chart" },
+      el("p", { class: "muted small chart-y" }, c.y_label),
       el("ul", { class: "hbars", "aria-label": c.y_label }, c.x.map((label, i) => {
         const v = c.series[0].values[i];
         return el("li", { class: i === c.highlight ? "hot" : null, style: { "--k": i } }, el("span", { class: "hbar-label" }, label),

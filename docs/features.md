@@ -170,13 +170,15 @@ patios, and today's events with major venues highlighted
 
 ## Findings
 
-A Findings page compares the sources side by side: rain and Bike Share use, snow and
-subway delays, the causes of subway delay, potholes after freeze-thaw, beach water quality
-after rain, inspection results by how long a place has been open, scheduled bus and
-streetcar service never seen on the live feed, Line 1 downtown gaps on major event
-evenings, and how far off TTC's countdown is 10, 5 and 2 minutes before arrival. A
-finding appears once enough data has been collected for it. Each finding shows
-its chart, method and period ([findings](findings.md)).
+A Findings page compares the sources side by side: rain and Bike Share use, rain and
+measured bus and subway service, snow and subway delays, the causes of subway delay,
+potholes after freeze-thaw, beach water quality after rain, inspection results by how long
+a place has been open, the routes whose buses bunch most, scheduled bus and streetcar
+service never seen on the live feed, the stations whose elevators are out longest, Line 1
+downtown gaps on major event evenings, and how far behind TTC's countdown trains arrive on
+each line. A finding appears once enough data has been collected for it. A row of tiles at
+the top gives each finding's headline number and links to it; each finding shows that
+number, its chart, method and period ([findings](findings.md)).
 
 ![The findings page: Bike Share trips on wet and dry days by temperature](screenshots/site-findings.png)
 

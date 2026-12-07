@@ -77,10 +77,11 @@ weather, built entirely on open data and tracked continuously since October 2026
 ### Findings
 - A Findings page with analyses across the collected data, recomputed from the database:
   how rain affects Bike Share, how snow affects subway delays, the main causes of delays,
-  when potholes are reported, beach safety after rain, inspection results by how long a
-  place has been open, bus and streetcar service missing from the live feed, downtown
-  subway gaps on major event evenings, and how accurate TTC's countdown is 10, 5 and 2
-  minutes out.
+  how rain affects bus and subway service, when potholes are reported, beach safety after
+  rain, inspection results by how long a place has been open, the routes whose buses bunch
+  most, bus and streetcar service missing from the live feed, the stations whose elevators
+  are out longest, downtown subway gaps on major event evenings, and how far behind TTC's
+  countdown trains arrive on each line. Each finding leads with its headline number.
 - The year in data: the year's highlights from every source on one page.
 
 ### Public API and open data
