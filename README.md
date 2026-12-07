@@ -44,8 +44,9 @@ weather, built entirely on open data and tracked continuously since October 2026
 - Reliability of every subway line and surface route: measured gaps between vehicles,
   delay incidents ranked by minutes lost, 90th percentile waits, scheduled trips that
   never ran, and a monthly report card.
-- A day replay: every train on a line over three hours of any of the last 90 days, drawn
-  as a time-distance chart with long gaps marked.
+- A day replay on the Reliability page and each subway line's page: every train on a line
+  over three hours of any of the last 90 days, drawn as a time-distance chart with long
+  gaps marked.
 - A Status page with current service problems, saved stations, stops and lines, and a
   calendar feed of planned subway closures to subscribe to.
 - Line notifications in the browser, with no account, and a weekday morning check when
@@ -108,8 +109,9 @@ See the [full feature list](docs/features.md) for details.
   Validation and normalization are a separate step that can be re-run from the stored
   bytes, so a parser fix applies to history without refetching anything.
 - **Visible validation.** Each TTC snapshot goes through more than a dozen checks that
-  reject or flag records, and every rejected or flagged record is stored with its reason. The pipeline page shows, per
-  feed, how many distinct records were rejected or flagged in the last hour and why.
+  reject or flag records, and every rejected or flagged record is stored with its reason.
+  The pipeline page shows, per feed, how many distinct records were rejected or flagged in
+  the last hour and why.
 - **Track shapes with stations placed in order.** Each station is placed at the nearest
   point of its line's GTFS shape at or after the previous station, so a line that doubles
   back, as Line 1 does at Union, keeps each station on its own side; trains are then
@@ -117,7 +119,7 @@ See the [full feature list](docs/features.md) for details.
 - **Data-aware health checks.** A job that ran five minutes ago can still be
   loading day-old data or missing a third of its runs. Each check combines time since the
   last success, the share of expected runs completed, and the age of the newest record.
-- **Tests on recorded responses.** More than 450 tests run on recorded TTC, Bike Share and
+- **Tests on recorded responses.** More than 480 tests run on recorded TTC, Bike Share and
   city responses, including PostgreSQL integration tests and a full dbt build, in GitHub
   Actions on every push.
 
@@ -186,13 +188,16 @@ other choices is in [engineering decisions](docs/decisions.md).
 
 <img src="docs/architecture.svg" width="100%" alt="How Torontrack works: live TTC and agency feeds polled every 10 to 15 seconds and other sources on a schedule, stored in PostgreSQL and modelled with dbt, then served by FastAPI through Caddy to the site">
 
-The moving dots show data flowing: fast where it is collected every few seconds, slower where it is loaded on a schedule. The diagram is drawn by [scripts/architecture_diagram.py](scripts/architecture_diagram.py).
+The moving dots show data flowing: fast where it is collected every few seconds, slower
+where it is loaded on a schedule. The diagram is drawn by
+[scripts/architecture_diagram.py](scripts/architecture_diagram.py).
 
 Browsers only ever talk to this server, through Caddy; only the collectors and the scheduler
 call the TTC, Metrolinx, the city and the other sources. A separate alerts process sends
-subway line notifications to subscribed browsers and pipeline health alerts to the operator. The stack is Python 3.12, PostgreSQL 16, dbt, FastAPI, MapLibre GL JS,
-OpenTripPlanner 2.10 and Docker Compose, with Airflow 3 DAGs for local use. The front end
-is plain HTML, CSS and JavaScript with no build step.
+subway line notifications to subscribed browsers and pipeline health alerts to the
+operator. The stack is Python 3.12, PostgreSQL 16, dbt, FastAPI, MapLibre GL JS,
+OpenTripPlanner 2.10, Caddy and Docker Compose, with Airflow 3 DAGs for local use. The
+front end is plain HTML, CSS and JavaScript with no build step.
 
 What the site does, page by page, is in [features](docs/features.md).
 
@@ -207,8 +212,9 @@ What the site does, page by page, is in [features](docs/features.md).
   [wards and 311](docs/neighbourhood.md), [skating and swimming](docs/recreation.md)
 - **Site:** [site and API](docs/site.md), [street map](docs/map.md),
   [trip planner](docs/planner.md), [trip guidance](docs/navigation.md)
-- **Analysis:** [findings](docs/findings.md), [reliability](docs/reliability.md), [metric definitions](docs/metrics.md),
-  [open data](docs/datasets.md)
+- **Analysis:** [findings](docs/findings.md), [reliability](docs/reliability.md),
+  [metric definitions](docs/metrics.md), [open data](docs/datasets.md),
+  [source verification](docs/source.md)
 - **Operations:** [Airflow](docs/airflow.md), [phone alerts](docs/alerts.md),
   [Windows setup](docs/setup-windows.md), [demo walkthrough](docs/demo.md)
 
