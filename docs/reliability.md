@@ -139,7 +139,7 @@ Days with and without road restrictions along each route are compared in
 
 ## Day replay
 
-`#/replay` draws a time-distance chart of every subway train on one line and direction for
+`#/reliability/replay` (the Day replay view of the Reliability page; each subway line page links to it for that line) draws a time-distance chart of every subway train on one line and direction for
 three hours of any day in the last 90 (the arrivals' retention), from `/api/replay`
 (`src/transit/web/replay.py`). Rows are stations in the line's direction-0 order, so both
 directions read the same way; each polyline is one train's completed arrivals, broken

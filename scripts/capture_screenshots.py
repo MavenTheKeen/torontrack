@@ -59,7 +59,7 @@ def capture_pages(browser) -> None:
         ("site-events", "#/events", "main h1"),
         ("site-line1", "#/line/1", "h1 .badge"),
         ("site-station", "#/station/bloor-yonge", "main h1"),
-        ("site-replay", "#/replay", ".replay-svg"),
+        ("site-replay", "#/reliability/replay", ".replay-svg"),
         ("site-developers", "#/developers", "main h1"),
     ):
         page.goto(f"{BASE}/{route}")

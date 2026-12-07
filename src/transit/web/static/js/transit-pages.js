@@ -99,6 +99,7 @@ async function renderLine(id) {
         el("li", {}, el("span", { class: "gap sample" }), "Gap well above the schedule"),
       ),
       el("p", { class: "muted small" }, data.line.timetable ? "Positions follow the timetable. Train lists below give the same information as text." : "Positions are estimated from predicted arrival times. Train lists below give the same information as text."),
+      data.line.timetable ? null : el("p", { class: "small" }, el("a", { href: `#/reliability/replay/${encodeURIComponent(data.line.id)}` }, "Replay a past day on this line"), el("span", { class: "muted" }, ": every train over three hours, with the long gaps marked.")),
     ),
     [dir0, dir1].filter(Boolean).map((dir) => directionSummary(data, dir)),
   ];
@@ -405,9 +406,10 @@ function downloadSection(sets) {
   ];
 }
 
-// One Reliability tab with two views: today's measurements and the long-term report.
+// One Reliability tab with four views: today's measurements, the long-term report, the
+// monthly report card and the day replay.
 function reliabilityHeader(current) {
-  const views = [["today", "#/reliability", "Today"], ["report", "#/reliability/report", "Long-term report"], ["card", "#/reliability/card", "Report card"]];
+  const views = [["today", "#/reliability", "Today"], ["report", "#/reliability/report", "Long-term report"], ["card", "#/reliability/card", "Report card"], ["replay", "#/reliability/replay", "Day replay"]];
   return [
     el("h1", {}, "Reliability"),
     el("nav", { class: "chip-group view-switch", "aria-label": "Reliability views" },
@@ -886,7 +888,7 @@ async function renderReport() {
   ];
 }
 
-// Day replay (#/replay): a time-distance chart of every train on a line for three hours of
+// Day replay (#/reliability/replay, or #/replay): a time-distance chart of every train on a line for three hours of
 // a day, from /api/replay. Each line is a train; the steeper, the faster. Rows are stations
 // in the line's order; a red bar on a row is a gap between trains far longer than usual.
 const replayState = { line: "1", day: null, direction: 0, start: 16 };
@@ -959,7 +961,10 @@ function replayPlay(chart, button, readout, data) {
   requestAnimationFrame(frame);
 }
 
-async function renderReplay() {
+async function renderReplay(lineParam) {
+  if (lineParam && lineParam !== replayState.line && lines.some((l) => l.id === lineParam && !l.timetable)) {
+    Object.assign(replayState, { line: lineParam, direction: 0 });
+  }
   const { line, direction, start } = replayState;
   // Without a day the server picks yesterday, a full day, by its own clock.
   const data = await api(`/api/replay?line=${line}&direction=${direction}&start=${start}${replayState.day ? `&day=${replayState.day}` : ""}`);
@@ -985,11 +990,15 @@ async function renderReplay() {
     const key = event.target.dataset.replay;
     if (!key) return;
     replayState[key] = key === "day" || key === "line" ? event.target.value : Number(event.target.value);
-    if (key === "line") replayState.direction = 0;
+    if (key === "line") {
+      replayState.direction = 0;
+      history.replaceState(null, "", `#/reliability/replay/${encodeURIComponent(replayState.line)}`);
+    }
     route({ refresh: true });
   });
   return [
-    el("h1", {}, "Day replay"),
+    ...reliabilityHeader("replay"),
+    el("h2", {}, "Day replay"),
     el("p", { class: "muted" }, "Every train on a line over three hours, from the arrivals this site measured. Each line is a train: the steeper, the faster. Red bars are gaps between trains over twice as long as usual at that station."),
     form,
     el("p", {}, data.trains.length

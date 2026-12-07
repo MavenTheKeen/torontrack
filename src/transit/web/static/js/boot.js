@@ -158,7 +158,7 @@ const EXPLORE = [
     ["#/reliability", null, "Today", "How regularly trains came on each line, hour by hour, and elevator outages."],
     ["#/reliability/report", null, "Long-term report", "Reliability since collection began, compared with TTC's own delay log."],
     ["#/reliability/card", null, "Monthly report card", "A grade for each month of subway, bus and elevator service."],
-    ["#/replay", null, "Day replay", "Every train on a line over three hours of any day in the last 90, with the long gaps marked."],
+    ["#/reliability/replay", null, "Day replay", "Every train on a line over three hours of any day in the last 90, with the long gaps marked."],
   ]],
   ["The data", [
     ["#/findings", null, "Findings", "Sources compared: Bike Share and rain, snow and subway delays, potholes, beaches, ghost buses."],
@@ -210,6 +210,7 @@ function countView(kind) {
 async function route({ refresh = false } = {}) {
   let [, kind, id, part] = (location.hash || "#/").split("/");
   if (kind === "report") [kind, id] = ["reliability", "report"]; // Old links.
+  if (kind === "replay") [kind, id, part] = ["reliability", "replay", id];
   const seq = ++renderSeq;
   if (!refresh && kind !== "map") {
     mapCleanup();
@@ -233,7 +234,7 @@ async function route({ refresh = false } = {}) {
     let content;
     if (kind === "line" && id) content = await renderLine(id);
     else if (kind === "station" && id) content = await renderStation(id);
-    else if (kind === "reliability") content = id === "report" ? await renderReport() : id === "card" ? await renderReportCard(part) : await renderReliability();
+    else if (kind === "reliability") content = id === "report" ? await renderReport() : id === "replay" ? await renderReplay(part) : id === "card" ? await renderReportCard(part) : await renderReliability();
     else if (kind === "map") content = await renderMap(id);
     else if (kind === "stop" && id) content = await renderStop(decodeURIComponent(id));
     else if (kind === "pipeline") content = await renderPipeline();
@@ -321,7 +322,7 @@ window.addEventListener("hashchange", () => {
 setInterval(() => {
   // The map refreshes its own layers in place; re-rendering would rebuild it.
   // The replay shows a past window and may be playing; re-rendering would stop it.
-  if (document.visibilityState !== "visible" || location.hash.startsWith("#/map") || location.hash.startsWith("#/replay")) return;
+  if (document.visibilityState !== "visible" || location.hash.startsWith("#/map") || location.hash.startsWith("#/replay") || location.hash.startsWith("#/reliability/replay")) return;
   route({ refresh: true });
 }, REFRESH_MS);
 window.addEventListener("resize", setHeaderHeight);

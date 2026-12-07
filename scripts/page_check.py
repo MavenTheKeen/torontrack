@@ -29,7 +29,7 @@ PAGES = {
     "pipeline": "#/pipeline",
     "events": "#/events",
     "developers": "#/developers",
-    "replay": "#/replay",
+    "replay": "#/reliability/replay/2",
     "map": "#/map",
 }
 PHONE = {"width": 390, "height": 844}

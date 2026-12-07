@@ -114,7 +114,7 @@ network and the routes with the most and least extra wait, on this project's own
 the change from the month before and TTC's delay log once published
 ([report card](reliability.md#monthly-report-card)).
 
-The day replay (`#/replay`) draws every train on a line, in one direction, over three
+The day replay (`#/reliability/replay`, a view of the Reliability page, also linked from each subway line page) draws every train on a line, in one direction, over three
 hours of any of the last 90 days, as a time-distance chart: each train is a line from
 station to station, and gaps over twice the station's usual and over eight minutes are
 marked ([day replay](reliability.md#day-replay)).
