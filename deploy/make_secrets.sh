@@ -19,7 +19,7 @@ random() {
 }
 
 for pair in postgres_password:POSTGRES_PASSWORD web_db_password:WEB_DB_PASSWORD \
-  ticketmaster_api_key:TICKETMASTER_API_KEY metrolinx_api_key:METROLINX_API_KEY \
+  ticketmaster_api_key:TICKETMASTER_API_KEY metrolinx_api_key:METROLINX_API_KEY ontario511_api_key:ONTARIO_511_API_KEY \
   ntfy_url:NTFY_URL heartbeat_url:HEARTBEAT_URL vapid_private_key:VAPID_PRIVATE_KEY; do
   file="secrets/${pair%%:*}"
   name="${pair#*:}"

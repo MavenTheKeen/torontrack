@@ -57,6 +57,14 @@ def settings():
         conn.execute("TRUNCATE normalized.beach_samples, ops.beach_refreshes")
         conn.execute("TRUNCATE normalized.cafeto_patios, ops.cafeto_refreshes")
         conn.execute(
+            """TRUNCATE normalized.ttc_segment_speeds, normalized.ttc_segment_speed_usual,
+               normalized.ttc_area_speeds, ops.ttc_speed_rollup, normalized.traffic_cameras,
+               normalized.ksi_collisions, normalized.neighbourhood_crime,
+               normalized.neighbourhoods, normalized.street_intersections,
+               normalized.fire_incidents, normalized.road_events_511,
+               ops.traffic_safety_refreshes"""
+        )
+        conn.execute(
             """TRUNCATE normalized.weather_citypage, normalized.radar_frames,
                normalized.weather_grid, ops.weather_now_refreshes"""
         )

@@ -29,6 +29,8 @@ class Settings:
     ticketmaster_api_key: str | None = field(default=None, repr=False)
     # Live regional trains (docs/regional.md#live-trains); optional.
     metrolinx_api_key: str | None = field(default=None, repr=False)
+    # Ontario 511 road events (transit.ontario511); optional.
+    ontario511_api_key: str | None = field(default=None, repr=False)
     ntfy_url: str | None = field(default=None, repr=False)
     heartbeat_url: str | None = field(default=None, repr=False)
     # The site's public address, checked once a minute for the availability record.
@@ -91,6 +93,7 @@ class Settings:
             web_db_password=secret("WEB_DB_PASSWORD"),
             ticketmaster_api_key=secret("TICKETMASTER_API_KEY"),
             metrolinx_api_key=secret("METROLINX_API_KEY"),
+            ontario511_api_key=secret("ONTARIO_511_API_KEY"),
             ntfy_url=secret("NTFY_URL"),
             heartbeat_url=secret("HEARTBEAT_URL"),
             site_url=text("SITE_URL"),

@@ -12,19 +12,24 @@ from transit import (
     beaches,
     bike_forecast,
     bike_lanes,
+    cameras,
+    collisions,
     events,
     exports,
+    fire,
     food_inspections,
     food_licences,
     food_notable,
     maptiles,
     neighbourhood,
+    ontario511,
     patios,
     planner,
     recreation,
     regional,
     regional_live,
     roads,
+    safety,
     scheduler,
     ticketmaster,
     waste,
@@ -107,6 +112,14 @@ def main():
     )
     commands.add_parser("beaches-refresh", help="Load Toronto beach water quality samples")
     commands.add_parser("patios-refresh", help="Load CaféTO patio locations")
+    commands.add_parser("cameras-refresh", help="Load the City's traffic camera list")
+    commands.add_parser(
+        "collisions-refresh", help="Load collisions where someone was killed or seriously injured"
+    )
+    commands.add_parser("safety-refresh", help="Load neighbourhood crime rates")
+    commands.add_parser("intersections-refresh", help="Load the City's street intersections")
+    commands.add_parser("fire-refresh", help="Load Toronto Fire Services active incidents")
+    commands.add_parser("ontario511-refresh", help="Load Ontario 511 road events")
     commands.add_parser(
         "food-inspections-refresh", help="Load City of Toronto food inspections (DineSafe)"
     )
@@ -262,6 +275,56 @@ def main():
                     client.close()
                 if result["status"] == "failed":
                     raise FetchError(f"Waste collection refresh failed: {result['error']}")
+            elif args.command == "cameras-refresh":
+                client = FeedClient()
+                try:
+                    result = cameras.refresh(settings.database_url, client)
+                finally:
+                    client.close()
+                if result["status"] == "failed":
+                    raise FetchError(f"Traffic cameras refresh failed: {result['error']}")
+            elif args.command == "collisions-refresh":
+                client = FeedClient()
+                try:
+                    result = collisions.refresh(settings.database_url, client)
+                finally:
+                    client.close()
+                if result["status"] == "failed":
+                    raise FetchError(f"Collisions refresh failed: {result['error']}")
+            elif args.command == "safety-refresh":
+                client = FeedClient()
+                try:
+                    result = safety.refresh(settings.database_url, client)
+                finally:
+                    client.close()
+                if result["status"] == "failed":
+                    raise FetchError(f"Neighbourhood crime rates refresh failed: {result['error']}")
+            elif args.command == "intersections-refresh":
+                client = FeedClient()
+                try:
+                    result = fire.refresh_intersections(settings.database_url, client)
+                finally:
+                    client.close()
+                if result["status"] == "failed":
+                    raise FetchError(f"Intersections refresh failed: {result['error']}")
+            elif args.command == "fire-refresh":
+                client = FeedClient()
+                try:
+                    result = fire.refresh(settings.database_url, client)
+                finally:
+                    client.close()
+                if result["status"] == "failed":
+                    raise FetchError(f"Fire incidents refresh failed: {result['error']}")
+            elif args.command == "ontario511-refresh":
+                client = FeedClient()
+                try:
+                    result = ontario511.refresh(
+                        settings.database_url, client, settings.ontario511_api_key
+                    )
+                finally:
+                    client.close()
+                if result["status"] == "failed":
+                    raise FetchError(f"Ontario 511 refresh failed: {result['error']}")
             elif args.command == "patios-refresh":
                 client = FeedClient()
                 try:

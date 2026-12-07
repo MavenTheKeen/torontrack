@@ -46,6 +46,9 @@ JOBS = (
     Job("reliability", "*/15 * * * *", (), timeout_min=12),  # Steps built per run.
     Job("road_restrictions", "*/10 * * * *", (("roads-refresh",),), timeout_min=5),
     Job(
+        "road_incidents", "*/5 * * * *", (("fire-refresh",), ("ontario511-refresh",)), timeout_min=4
+    ),
+    Job(
         "weather_hourly",
         "20 * * * *",
         (("weather-refresh",), ("air-quality-refresh",)),
@@ -75,6 +78,17 @@ JOBS = (
         (("recreation-refresh",), ("beaches-refresh",), ("patios-refresh",)),
     ),
     Job("planner_data", "20 10 * * *", (("planner-data", "--out", PLANNER_DIR),)),
+    Job(
+        "street_safety",
+        "30 11 * * *",
+        (
+            ("cameras-refresh",),
+            ("collisions-refresh",),
+            ("safety-refresh",),
+            ("intersections-refresh",),
+        ),
+        timeout_min=25,
+    ),
 )
 
 

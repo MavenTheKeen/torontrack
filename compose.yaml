@@ -278,7 +278,8 @@ services:
       <<: *app-environment
       EXPORT_DIR: /opt/airflow/open-data
       TICKETMASTER_API_KEY_FILE: /run/secrets/ticketmaster_api_key
-    secrets: [postgres_password, ticketmaster_api_key]
+      ONTARIO_511_API_KEY_FILE: /run/secrets/ontario511_api_key
+    secrets: [postgres_password, ticketmaster_api_key, ontario511_api_key]
     volumes:
       - open-data:/opt/airflow/open-data
       - planner-data:/opt/airflow/planner
@@ -332,7 +333,8 @@ services:
       EXPORT_DIR: /opt/airflow/open-data
       # Concerts and games for the Events page (docs/events.md); optional.
       TICKETMASTER_API_KEY_FILE: /run/secrets/ticketmaster_api_key
-    secrets: [postgres_password, ticketmaster_api_key]
+      ONTARIO_511_API_KEY_FILE: /run/secrets/ontario511_api_key
+    secrets: [postgres_password, ticketmaster_api_key, ontario511_api_key]
     command: ["standalone"]
     ports:
       - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
@@ -368,6 +370,8 @@ secrets:
     file: ./secrets/ticketmaster_api_key
   metrolinx_api_key:
     file: ./secrets/metrolinx_api_key
+  ontario511_api_key:
+    file: ./secrets/ontario511_api_key
   ntfy_url:
     file: ./secrets/ntfy_url
   heartbeat_url:
