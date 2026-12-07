@@ -32,17 +32,23 @@ from transit import (
     air_quality,
     beaches,
     bike_forecast,
+    cameras,
+    collisions,
     events,
     findings,
+    fire,
     food_inspections,
     food_licences,
     food_notable,
     neighbourhood,
+    ontario511,
     patios,
     places,
     push,
     recreation,
     roads,
+    safety,
+    traffic,
     uptime,
     waste,
     weather_brief,
@@ -51,6 +57,7 @@ from transit import (
 from transit.agencies import AGENCIES
 from transit.config import Settings
 from transit.db import connect
+from transit.http import FeedClient, FetchError
 from transit.web import (
     access,
     agencies,
@@ -924,6 +931,114 @@ def create_app(
             )
         )
 
+    @app.get("/api/traffic")
+    def street_traffic():
+        """Bus and streetcar speeds on each stop-to-stop segment in the last half hour,
+        against the usual for the day type and hour (transit.traffic)."""
+
+        return cached("traffic", traffic_build, attribution=SURFACE_ATTRIBUTION)
+
+    def traffic_build(conn, now):
+        segments = traffic.live(conn, queries.feed_version(conn), now)
+        return {"summary": traffic.summary(segments), "segments": segments}
+
+    @app.get("/api/stops/{stop_id}/traffic")
+    def stop_traffic(stop_id: str):
+        if not stop_id.isalnum() or len(stop_id) > 12:
+            raise HTTPException(status_code=404, detail="Unknown stop")
+        segments = street_traffic_data()
+
+        def build(conn, now):
+            version = queries.feed_version(conn)
+            return {"routes": traffic.upstream(conn, version, stop_id, segments)}
+
+        return cached(f"stop-traffic:{stop_id}", build, attribution=SURFACE_ATTRIBUTION)
+
+    def street_traffic_data() -> list[dict]:
+        return cached("traffic", traffic_build, SURFACE_ATTRIBUTION, data=True)["segments"]
+
+    @app.get("/api/cameras")
+    def traffic_cameras():
+        """City traffic cameras (transit.cameras): [lon, lat, id, main road, cross road]."""
+        return cached(
+            "cameras",
+            lambda conn, now: {"cameras": cameras.listed(conn)},
+            "Traffic cameras: City of Toronto Open Data, Open Government Licence – Toronto.",
+            store=slow,
+        )
+
+    camera_images = cameras.ImageCache(FeedClient(attempts=1))
+
+    @app.get("/api/cameras/{camera_id}.jpg")
+    def camera_image(camera_id: int):
+        """A camera's latest image, fetched from the City at most once a minute."""
+        row = with_conn(
+            lambda conn: conn.execute(
+                "SELECT image_url FROM normalized.traffic_cameras WHERE camera_id = %s",
+                (camera_id,),
+            ).fetchone()
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="No such camera")
+        try:
+            body = camera_images.get(camera_id, row["image_url"])
+        except FetchError as exc:
+            raise HTTPException(status_code=502, detail="Camera image unavailable") from exc
+        return Response(
+            body, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=60"}
+        )
+
+    @app.get("/api/collisions")
+    def ksi_collisions():
+        """Intersections with repeated collisions where someone was killed or seriously
+        injured, over ten years (transit.collisions)."""
+
+        def build(conn, now):
+            return {"hotspots": collisions.hotspots(conn, now)}
+
+        return cached(
+            "collisions",
+            build,
+            "Collisions: Toronto Police Service, City of Toronto Open Data, Open Government "
+            "Licence – Toronto.",
+            store=slow,
+        )
+
+    @app.get("/api/neighbourhoods/safety")
+    def neighbourhood_safety():
+        """Reported crime per 100,000 residents by neighbourhood against the city, for the
+        latest year (transit.safety)."""
+
+        def build(conn, now):
+            data = safety.compared(conn)
+            if data is None:
+                raise queries.NotFound("No neighbourhood data loaded")
+            return data
+
+        return cached(
+            "neighbourhood-safety",
+            build,
+            "Neighbourhood crime rates: Toronto Police Service, City of Toronto Open Data, Open "
+            "Government Licence – Toronto.",
+            store=slow,
+        )
+
+    @app.get("/api/incidents")
+    def road_incidents():
+        """Active Toronto Fire Services incidents (not medical calls) and Ontario 511 road
+        events. Fire incidents are shown on the site only."""
+
+        def build(conn, now):
+            return {"fire": fire.listed(conn), "road": ontario511.listed(conn)}
+
+        return cached(
+            "incidents",
+            build,
+            "Active incidents: Toronto Fire Services. Road events: Ontario 511, Ministry of "
+            "Transportation of Ontario. Intersections: City of Toronto, Open Government "
+            "Licence – Toronto.",
+        )
+
     @app.get("/api/weather/today")
     def weather_today():
         """A short brief for the Status page: how to dress, rain or snow, wind, warnings."""
@@ -933,7 +1048,14 @@ def create_app(
                 "SELECT summary FROM normalized.weather_citypage WHERE city = %s",
                 (weather_now.CITY,),
             ).fetchone()
-            return {"today": weather_brief.brief(row["summary"] if row else None, now)}
+            try:
+                found = findings.weather_traffic(conn)
+            except Exception:  # The brief must not fail with the finding.
+                conn.rollback()
+                found = None
+            numbers = (found or {}).get("numbers", {})
+            slower = {k.removesuffix("_longer_pct"): v for k, v in numbers.items()}
+            return {"today": weather_brief.brief(row["summary"] if row else None, now, slower)}
 
         return cached(
             "weather-today",

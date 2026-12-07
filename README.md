@@ -69,6 +69,16 @@ weather, built entirely on open data and tracked continuously since October 2026
 - Address cards with the next garbage, Green Bin and recycling collection, road work
   nearby, and recent 311 requests in the ward, saved in the browser only.
 
+### Streets
+- A Streets map with traffic measured from TTC bus and streetcar positions: each stretch
+  between stops coloured by its speed now against its usual speed for the hour and day.
+- Active Toronto Fire Services incidents (medical calls excluded) placed between their cross
+  streets, Ontario 511 road events, City traffic camera images, serious-collision hotspots
+  from ten years of Toronto Police Service records, and neighbourhood crime rates against
+  the city average.
+- Traffic on the way in on each bus and streetcar stop page, and a weather tip on the
+  Status page when buses usually run slower in snow or rain.
+
 ### Weather
 - A weather map with animated wind, drifting clouds, a twelve-hour precipitation forecast
   chosen hour by hour with a slider, the last hour of radar, and the Air Quality Health
@@ -82,8 +92,9 @@ weather, built entirely on open data and tracked continuously since October 2026
   how rain affects bus and subway service, when potholes are reported, beach safety after
   rain, inspection results by how long a place has been open, the routes whose buses bunch
   most, bus and streetcar service missing from the live feed, the stations whose elevators
-  are out longest, downtown subway gaps on major event evenings, and how far behind TTC's
-  countdown trains arrive on each line. Each finding leads with its headline number.
+  are out longest, downtown subway gaps on major event evenings, how far behind TTC's
+  countdown trains arrive on each line, how much slower buses run in rain and snow and near
+  major events, and the intersections with the most serious collisions. Each finding leads with its headline number.
 - The year in data: the year's highlights from every source on one page.
 
 ### Public API and open data
@@ -240,5 +251,11 @@ its own licence and terms, and anything derived from it carries its attribution.
   (ODbL); basemap tiles by [Protomaps](https://protomaps.com/). Map rendering by
   [MapLibre GL JS](https://maplibre.org/) (BSD-3-Clause). Trip planning by
   [OpenTripPlanner](https://www.opentripplanner.org/) (LGPL).
+- Serious collisions and neighbourhood crime rates: Toronto Police Service, published by the
+  City of Toronto under the Open Government Licence – Toronto. Traffic cameras and street
+  intersections: City of Toronto, same licence.
+- Active fire incidents: Toronto Fire Services, shown on the site only and not kept after
+  an incident closes.
+- Road events: Ontario 511, Ministry of Transportation of Ontario.
 - Concerts, games and shows: Ticketmaster Discovery API.
 - Notable places to eat: [Wikidata](https://www.wikidata.org/) (CC0).

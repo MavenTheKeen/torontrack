@@ -494,6 +494,14 @@ const WX_ICONS = {
       svgNode("path", { d: "M24 24v13a4 4 0 0 1-8 0", class: "wx-handle" })),
     ...[10, 38].map((x, k) => svgNode("path", { d: `M${x} 31l-1.5 4.5`, class: "wx-drop wx-rain", "data-k": k })),
   ],
+  bus: () => [
+    svgNode("g", { class: "wx-bob" },
+      svgNode("rect", { x: 9, y: 8, width: 30, height: 30, rx: 5, class: "wx-bus" }),
+      svgNode("path", { d: "M13 14h22v10H13z", class: "wx-bus-glass" }),
+      svgNode("circle", { cx: 16, cy: 31, r: 2, class: "wx-bus-glass" }),
+      svgNode("circle", { cx: 32, cy: 31, r: 2, class: "wx-bus-glass" })),
+    svgNode("path", { d: "M14 38v4M34 38v4", class: "wx-bus-wheel" }),
+  ],
   warning: () => [
     svgNode("path", { d: "M24 5 45 42H3z", class: "wx-warn" }),
     svgNode("path", { d: "M24 18v12M24 35.5v.5", class: "wx-warn-mark" }),

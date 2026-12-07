@@ -47,6 +47,11 @@ ENDPOINTS: list[tuple[str, str, str, str]] = [
     ("City", "/api/beaches", "/api/beaches", "Beach water quality results."),
     ("City", "/api/patios", "/api/patios", "Licensed café and patio locations."),
     ("City", "/api/recreation", "/api/recreation", "Rinks, pools and other recreation places."),
+    ("Streets", "/api/traffic", "/api/traffic", "Bus and streetcar speeds on each stop-to-stop segment in the last half hour, against the usual."),
+    ("Streets", "/api/stops/{stop_id}/traffic", "/api/stops/15639/traffic", "Traffic on each route over the stops before one stop."),
+    ("Streets", "/api/cameras", "/api/cameras", "City traffic cameras."),
+    ("Streets", "/api/collisions", "/api/collisions", "Intersections with repeated collisions where someone was killed or seriously injured."),
+    ("Streets", "/api/neighbourhoods/safety", "/api/neighbourhoods/safety", "Reported crime per 100,000 residents by neighbourhood, against the city."),
     ("This site", "/health", "/health", "ok, degraded or no_data: whether the site is serving fresh predictions."),
     ("This site", "/api/pipeline", "/api/pipeline", "Each source's freshness and status, as on the Pipeline status page."),
     ("This site", "/api/uptime", "/api/uptime", "The site's own availability by day."),
@@ -67,6 +72,8 @@ SITE_ONLY: dict[str, str] = {
     "/api/places": "Place search for the trip planner.",
     "/api/radar/{kind}/{epoch}.png": "Weather radar images passed through for this site's map.",
     "/api/push": "Notification sign-up for this site.",
+    "/api/incidents": "Toronto Fire Services' live incidents, published for viewing; shown here only.",
+    "/api/cameras/{camera_id}.jpg": "City camera images passed through for this site's map.",
 }
 
 # Paths (prefixes) other sites may read, with CORS and a cross-origin resource policy.

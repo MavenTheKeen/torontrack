@@ -54,6 +54,12 @@ entirely when the device asks for reduced motion.
 | `/api/weather` | The weather map: ECCC's city page summary and the radar frames available ([weather map](weather.md#weather-map)). |
 | `/api/radar/{rain or snow}/{epoch}.png` | One stored radar frame. |
 | `/api/air` | The Air Quality Health Index at Toronto stations and Downtown's forecast ([weather](weather.md#air-quality)). |
+| `/api/traffic` | Bus and streetcar speed on each stretch between stops over the last 30 minutes, against the usual ([features](features.md#streets-map)). |
+| `/api/stops/{stop_id}/traffic` | For each route through a stop, the time over the six stops before it against the usual, and the slowest stretch. |
+| `/api/cameras` | City traffic cameras. `/api/cameras/{camera_id}.jpg` serves the latest image (site only). |
+| `/api/collisions` | Intersections with three or more serious collisions in ten years. |
+| `/api/neighbourhoods/safety` | Neighbourhood crime rates for the latest year against the city rate, with boundaries. |
+| `/api/incidents` | Active fire incidents (site only, medical calls excluded) and Ontario 511 road events. |
 | `/api/weather/today` | A short weather brief for the Status page: dressing, rain or snow, wind and warnings ([features](features.md#outside-today)). |
 | `/api/beaches` | Each beach's latest water quality results ([beaches](recreation.md#beaches)). |
 | `/api/patios` | CaféTO patios ([CaféTO patios](recreation.md#cafeto-patios)). |

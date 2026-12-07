@@ -38,12 +38,12 @@ const MAP_KIND_KEY = "torontrack-map-kind";
 function savedMapKind() {
   try {
     const kind = localStorage.getItem(MAP_KIND_KEY);
-    return ["food", "city", "weather"].includes(kind) ? kind : "transit";
+    return ["food", "city", "weather", "streets"].includes(kind) ? kind : "transit";
   } catch {
     return "transit";
   }
 }
-const mapState = { view: null, kind: savedMapKind(), food: { kinds: [true, true, true, true, true], clean: false, long: false, notable: false, other: false }, city: { skate: true, swim: true, beach: true, patio: true, events: true, now: false }, mode: "bikes", layers: { trains: true, regional: true, buses: true, bikes: true, access: true, entrances: true, roads: false, lanes: false, events: false, parking: false, bikeParking: false } };
+const mapState = { view: null, kind: savedMapKind(), food: { kinds: [true, true, true, true, true], clean: false, long: false, notable: false, other: false }, city: { skate: true, swim: true, beach: true, patio: true, events: true, now: false }, streets: { traffic: true, incidents: true, cameras: true, collisions: false, hoods: false, roadwork: true, hoodKind: "assault" }, mode: "bikes", layers: { trains: true, regional: true, buses: true, bikes: true, access: true, entrances: true, roads: false, lanes: false, events: false, parking: false, bikeParking: false } };
 // Buses and streetcars. TTC's subway lines own yellow, green and purple and the site's
 // brand is raspberry, so TTC buses take blue and streetcars crimson, and neighbouring
 // agencies' buses (mode = agency key, transit.agencies) teal and indigo. All are always

@@ -620,6 +620,12 @@ body.map-mode footer.site, body.map-mode .updated { display: none; }
 .map-kind-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: 0; border-radius: var(--radius-sm); background: var(--selected); }
 .map-kind-thumb.ready { transition: transform 0.32s var(--ease), width 0.32s var(--ease); }
 .map-kind-option:not([aria-pressed="true"]):hover { color: var(--text); }
+/* Five maps on a phone: labels only, closer together. */
+@media (max-width: 520px) {
+  .map-kind { max-width: 100%; }
+  .map-kind-option { gap: 0; padding: 6px 9px; font-size: 0.84rem; }
+  .map-kind-option svg { display: none; }
+}
 .food-kinds { margin-top: -2px; padding-bottom: 2px; }
 .food-kinds[hidden] { display: none; }
 .kind-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px 5px 6px; min-height: 34px; background: var(--control-bg); border: 1px solid var(--control-edge); box-shadow: var(--control-shadow); }
@@ -1183,6 +1189,9 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 .wx-handle { stroke: var(--wx-ink); stroke-width: 2.4; fill: none; }
 :root[data-theme="dark"] .wx-handle { stroke: #dfe5f2; }
 .wx-warn { fill: var(--wx-warn); stroke: #c98a00; stroke-width: 1.5; }
+.wx-bus { fill: #da1a5b; }
+.wx-bus-glass { fill: #fff; opacity: 0.9; }
+.wx-bus-wheel { stroke: var(--wx-ink); stroke-width: 4; stroke-linecap: round; fill: none; }
 .wx-warn-mark { stroke: var(--wx-ink); stroke-width: 3.4; fill: none; }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1197,6 +1206,7 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
   .wx-sparkle { animation: wx-twinkle 2.4s ease-in-out infinite; }
   .wx-sway { transform-box: view-box; transform-origin: 24px 36px; animation: wx-sway 3s ease-in-out infinite alternate; }
   .wx-warn-mark { animation: wx-pulse 1.6s ease-in-out infinite; }
+  .wx-bob { animation: wx-bob 1.2s ease-in-out infinite alternate; }
   .wx-hot .wx-sun, .wx-sun { transform-box: fill-box; transform-origin: center; animation: wx-glow 3s ease-in-out infinite alternate; }
   .wx [data-k="1"] { animation-delay: -0.37s; }
   .wx [data-k="2"] { animation-delay: -0.74s; }
@@ -1213,6 +1223,7 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 @keyframes wx-stream { to { stroke-dashoffset: -44; } }
 @keyframes wx-dip { from { transform: scaleY(1); } to { transform: scaleY(0.45); } }
 @keyframes wx-twinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes wx-bob { from { transform: translateY(0); } to { transform: translateY(-1.5px); } }
 @keyframes wx-sway { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
 @keyframes wx-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @keyframes wx-glow { from { transform: scale(0.94); } to { transform: scale(1.04); } }
@@ -1249,3 +1260,11 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 .line-more-link span { color: var(--muted); font-size: 0.9rem; }
 .line-more-link:hover, .line-more-link:focus-visible { border-color: var(--text); }
 .glance-tile.ok, .glance-tile.warn, .glance-tile.bad { color: var(--text); }
+
+/* Streets map. */
+.legend-line { display: inline-block; flex: none; width: 22px; height: 5px; border-radius: 3px; }
+.legend-dot.square { border-radius: 3px; }
+.select-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 0.9rem; }
+.select-row select { font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.camera-image { display: block; width: 100%; height: auto; aspect-ratio: 352 / 240; margin: 8px 0; border-radius: var(--radius-sm); background: var(--surface-2); }
+.status-line .legend-line { margin-right: 4px; }

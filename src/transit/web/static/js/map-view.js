@@ -104,6 +104,11 @@ function updateDockKey(view) {
         el("span", { class: "muted" }, "low → high risk")));
     return;
   }
+  if (mapState.kind === "streets") {
+    view.dockKey.hidden = !mapState.streets.traffic;
+    if (mapState.streets.traffic) key("Buses now", [[TRAFFIC_COLOURS.normal, "Usual"], [TRAFFIC_COLOURS.slow, "Slower"], [TRAFFIC_COLOURS.very_slow, "Much slower"]]);
+    return;
+  }
   const on = mapState.kind === "transit" && mapState.layers.bikes && view.map && view.map.getZoom() >= 13;
   view.dockKey.hidden = !on;
   if (!on) return;
@@ -136,7 +141,8 @@ function applyLayerToggles(map) {
   show(["entrances"], layers.entrances);
   show(["parking", "parking-entrances"], layers.parking);
   show(["bike-parking"], layers.bikeParking);
-  show(["road-work-line", "road-closure-line", "road-closure-point", "road-icons", "road-icons-point"], layers.roads);
+  show(["road-work-line", "road-closure-line", "road-closure-point", "road-icons", "road-icons-point"], layers.roads || (mapState.kind === "streets" && mapState.streets.roadwork));
+  showStreets(map);
   show(["lanes", "lanes-trail"], layers.lanes);
   show(["events"], layers.events);
   if (activeMap && activeMap.map === map) loadShownLayers(activeMap);
@@ -291,6 +297,11 @@ function openSheet(view, kind, id) {
     : kind === "eat" ? eatSheet(view, id)
     : kind === "rec" ? recSheet(view, id)
     : kind === "weather" ? weatherSheet(view)
+    : kind === "segment" ? segmentSheet(view, id)
+    : kind === "camera" ? cameraSheet(view, id)
+    : kind === "collision" ? collisionSheet(view, id)
+    : kind === "incident" ? incidentSheet(view, id)
+    : kind === "hood" ? hoodSheet(view, id)
     : kind === "beach" ? beachSheet(view, id)
     : kind === "patio" ? patioSheet(view, id)
     : kind === "agenda" ? agendaSheet(view, id)
@@ -681,7 +692,10 @@ function chip(label, pressed, onClick, extra = {}) {
 
 // A text page for each bus or streetcar stop: the same estimates as the map's panel.
 async function renderStop(id) {
-  const data = await api(`/api/stops/${encodeURIComponent(id)}`);
+  const [data, traffic] = await Promise.all([
+    api(`/api/stops/${encodeURIComponent(id)}`),
+    api(`/api/stops/${encodeURIComponent(id)}/traffic`).catch(() => null),
+  ]);
   const routes = [];
   for (const r of data.routes) {
     let entry = routes.find((x) => x.route_id === r.route_id);
@@ -700,7 +714,32 @@ async function renderStop(id) {
       { class: "card plain-list" },
       routes.map((r) => el("li", {}, el("span", { class: "with-badge" }, el("span", { class: `route-pill ${r.mode}` }, r.short_name), el("span", {}, `${r.long_name} towards ${r.towards.join(" or ")}`)))),
     ),
+    stopTraffic(traffic, routes),
     el("p", {}, el("a", { href: `#/map` }, "Open the map")),
+  ];
+}
+
+// The street on the way in: how fast buses covered the last few stops before this one,
+// against the usual for the hour (/api/stops/{id}/traffic).
+function stopTraffic(traffic, routes) {
+  if (!traffic || !traffic.routes.length) return null;
+  const pill = (routeId) => {
+    const r = routes.find((x) => x.route_id === routeId);
+    return el("span", { class: `route-pill ${r ? r.mode : "bus"}` }, r ? r.short_name : routeId);
+  };
+  return [
+    el("h2", {}, "Traffic on the way in"),
+    el("ul", { class: "card plain-list" }, traffic.routes.map((t) => {
+      const pct = Math.round((1 / t.ratio - 1) * 100);
+      const pace = pct >= 5 ? `taking ${pct}% longer than usual` : pct <= -5 ? `${-pct}% quicker than usual` : "about the usual pace";
+      const slow = t.slowest.ratio && t.slowest.ratio < 0.75 && t.slowest.from_name
+        ? `Slowest: ${t.slowest.from_name} to ${t.slowest.to_name}.` : "";
+      return el("li", {},
+        el("span", { class: "with-badge" }, pill(t.route),
+          el("span", {}, `Towards ${t.towards}: ${pace}, ${t.minutes} min over the last ${(t.metres / 1000).toFixed(1)} km (usually ${t.usual_minutes}).`)),
+        slow ? el("p", { class: "muted small" }, slow) : null);
+    })),
+    el("p", { class: "muted small" }, "Measured from bus and streetcar positions over the last half hour."),
   ];
 }
 
@@ -724,12 +763,12 @@ async function renderMap(focusKey) {
   const safetyButton = el("button", { type: "button", class: "map-tool", "aria-label": "Safety", "aria-expanded": "false", "aria-controls": "map-safety", title: "Safety" }, iconSvg("shield", { size: 22 }));
   const safetyPanelEl = el("aside", { class: "map-panel safety", id: "map-safety", "aria-label": "Safety", hidden: "hidden" });
   // The transit map and the food map, switched like the light and dark themes.
-  const kindButtons = { transit: ["subway", "Transit"], food: ["food", "Food"], city: ["park", "City"], weather: ["cloud", "Weather"] };
+  const kindButtons = { transit: ["subway", "Transit"], food: ["food", "Food"], city: ["park", "City"], streets: ["traffic", "Streets"], weather: ["cloud", "Weather"] };
   for (const [kind, [glyph, label]] of Object.entries(kindButtons)) {
     kindButtons[kind] = el("button", { type: "button", class: "map-kind-option", "aria-pressed": "false", "data-kind": kind }, iconSvg(glyph, { size: 18 }), label);
   }
   const kindThumb = el("span", { class: "map-kind-thumb", "aria-hidden": "true" });
-  const kindSwitch = el("div", { class: "map-kind has-thumb", role: "group", "aria-label": "Map" }, kindThumb, kindButtons.transit, kindButtons.food, kindButtons.city, kindButtons.weather);
+  const kindSwitch = el("div", { class: "map-kind has-thumb", role: "group", "aria-label": "Map" }, kindThumb, kindButtons.transit, kindButtons.food, kindButtons.city, kindButtons.streets, kindButtons.weather);
   // The highlight follows the pressed option; it moves only after the first placement.
   const placeThumb = () => {
     const on = Object.values(kindButtons).find((b) => b.getAttribute("aria-pressed") === "true");
@@ -763,7 +802,7 @@ async function renderMap(focusKey) {
     for (const [kind, button] of Object.entries(kindButtons)) button.setAttribute("aria-pressed", String(mapState.kind === kind));
     safetyButton.hidden = !transit;
     search.placeholder = food ? "Restaurants, places" : transit ? "Stations, routes, places" : "Places, addresses";
-    layersButton.setAttribute("aria-label", food ? "Food map filters" : transit ? "Layers and legend" : mapState.kind === "weather" ? "Weather map legend" : "City map filters");
+    layersButton.setAttribute("aria-label", food ? "Food map filters" : transit ? "Layers and legend" : mapState.kind === "weather" ? "Weather map legend" : mapState.kind === "streets" ? "Streets map legend" : "City map filters");
     layersButton.title = transit ? "Layers and legend" : "Filters";
   };
   kindSwitch.addEventListener("click", (event) => {
@@ -786,6 +825,8 @@ async function renderMap(focusKey) {
       loadCity(view);
       if (view.selected) closeSheet(view);
       loadWeather(view, { open: true });
+      loadStreets(view);
+      updateDockKey(view);
     }
   });
   renderKind();
@@ -796,6 +837,12 @@ async function renderMap(focusKey) {
     if (mapState.kind === "weather") {
       fill(kindChips, weatherChips(renderChips, view));
       fill(layersPanel, weatherPanel());
+      layersPanel.querySelector(".panel-close").addEventListener("click", () => setLayersOpen(false));
+      return;
+    }
+    if (mapState.kind === "streets") {
+      fill(kindChips, streetChips(renderChips, view));
+      fill(layersPanel, streetPanel(renderChips, view));
       layersPanel.querySelector(".panel-close").addEventListener("click", () => setLayersOpen(false));
       return;
     }
@@ -1104,6 +1151,7 @@ async function renderMap(focusKey) {
       addFoodLayers(view);
       addCityLayers(view);
       addWeatherLayers(view);
+      addStreetLayers(view);
       addPlanLayers(view);
       addGuideLayers(view);
       // Panning by hand stops the camera following the traveller until Recenter.
@@ -1150,7 +1198,7 @@ async function renderMap(focusKey) {
       view.ready = true;
       loadShownLayers(view);
       fill(status, [el("span", { class: "live-dot", "aria-hidden": "true" }), `Live · ${timeFmt.format(new Date())}`]);
-      for (const layer of ["stations", "docks", "dock-icon", "trains", "vehicles", "vehicle-icon", "bus-stops", "regional-trains", "regional-stations", "road-work-line", "road-closure-line", "road-closure-point", "road-icons", "road-icons-point", "lanes", "lanes-trail", "events", "eats", "eats-notable", "eats-cluster", "food-other", "rec", "beaches", "patios", "agenda", "aqhi-dot", "outages", "entrances", "parking", "parking-entrances", "bike-parking"]) {
+      for (const layer of ["incidents", "cameras", "collisions", "traffic-line", "hoods-fill", "stations", "docks", "dock-icon", "trains", "vehicles", "vehicle-icon", "bus-stops", "regional-trains", "regional-stations", "road-work-line", "road-closure-line", "road-closure-point", "road-icons", "road-icons-point", "lanes", "lanes-trail", "events", "eats", "eats-notable", "eats-cluster", "food-other", "rec", "beaches", "patios", "agenda", "aqhi-dot", "outages", "entrances", "parking", "parking-entrances", "bike-parking"]) {
         map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
         map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
       }
@@ -1161,7 +1209,7 @@ async function renderMap(focusKey) {
         }
         // A finger-sized box, so small stops and vehicles are easy to hit.
         const box = [[event.point.x - 8, event.point.y - 8], [event.point.x + 8, event.point.y + 8]];
-        const layers = ["trains", "trains-dot", "regional-trains", "events", "agenda", "rec", "beaches", "patios", "aqhi-dot", "eats-notable", "eats", "eats-cluster", "food-other", "entrances", "stations", "outages", "parking-entrances", "parking", "bike-parking", "regional-stations", "vehicle-icon", "vehicles", "bus-stops", "dock-icon", "docks", "road-icons", "road-icons-point", "road-work-line", "road-closure-line", "road-closure-point", "lanes", "lanes-trail"].filter((l) => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none");
+        const layers = ["incidents", "cameras", "collisions", "trains", "trains-dot", "regional-trains", "events", "agenda", "rec", "beaches", "patios", "aqhi-dot", "eats-notable", "eats", "eats-cluster", "food-other", "entrances", "stations", "outages", "parking-entrances", "parking", "bike-parking", "regional-stations", "vehicle-icon", "vehicles", "bus-stops", "dock-icon", "docks", "road-icons", "road-icons-point", "road-work-line", "road-closure-line", "road-closure-point", "lanes", "lanes-trail", "traffic-line", "hoods-fill"].filter((l) => map.getLayer(l) && map.getLayoutProperty(l, "visibility") !== "none");
         const hit = map.queryRenderedFeatures(box, { layers });
         if (!hit.length) {
           clearRoute(view);
@@ -1184,6 +1232,11 @@ async function renderMap(focusKey) {
         else if (f.layer.id === "food-other") openSheet(view, "food", f.properties.id);
         else if (f.layer.id === "rec") openSheet(view, "rec", f.properties.id);
         else if (f.layer.id === "aqhi-dot") openSheet(view, "weather");
+        else if (f.layer.id === "incidents") openSheet(view, "incident", f.properties.id);
+        else if (f.layer.id === "cameras") openSheet(view, "camera", f.properties.id);
+        else if (f.layer.id === "collisions") openSheet(view, "collision", f.properties.id);
+        else if (f.layer.id === "traffic-line") openSheet(view, "segment", f.properties.id);
+        else if (f.layer.id === "hoods-fill") openSheet(view, "hood", f.properties.id);
         else if (f.layer.id === "beaches") openSheet(view, "beach", f.properties.id);
         else if (f.layer.id === "patios") openSheet(view, "patio", f.properties.id);
         else if (f.layer.id === "agenda") openSheet(view, "agenda", f.properties.id);

@@ -192,6 +192,42 @@ patios, and today's events with major venues highlighted
 
 ![The city map: rinks, pools, beaches and today's events, with major venues ringed in yellow](screenshots/map-city.png)
 
+## Streets map
+
+The map's fourth kind is about the streets. Each option can be switched on or off from the
+chips under the map switcher.
+
+- **Traffic.** Every bus and streetcar position is placed on its route's pattern, and the
+  distance covered between two reports is shared over the stop-to-stop stretches it
+  crossed, with the time standing still counted against the stretch it stood on. The
+  first and last stretch of a trip are left out, since layovers would read as congestion.
+  Distances and times are summed in 15-minute bins; after 20 minutes a bin is added to the
+  usual for that stretch, day type (weekday, Saturday, Sunday) and hour, and bins older
+  than two days are dropped. A stretch is coloured by its speed over the last 30 minutes
+  (at least 3 reports and 90 seconds) against its usual (at least 40 reports): slower than
+  usual below 75%, much slower below 50%. The street speed is the speed of buses and
+  streetcars, stops included, not of cars.
+- **Traffic on the way in.** Each bus and streetcar stop page compares, for every route
+  through it, the time over the last six stops before it with the usual, and names the
+  slowest stretch.
+- **Fire incidents.** Toronto Fire Services' active incident list, refreshed every five
+  minutes. Medical calls are left out. The list gives a street and its cross streets but
+  no coordinates, so each incident is placed midway between its two cross streets using
+  the City's intersection file, or at the one crossing found. The list is shown on the
+  site only and is not stored after an incident closes.
+- **Road events.** Ontario 511 incidents, closures and construction in and around Toronto.
+  The 511 API needs a free developer key (`ONTARIO_511_API_KEY`, a secret file); without
+  one the refresh is recorded as skipped and the layer stays empty.
+- **Traffic cameras.** The City's traffic cameras, with the latest image (refreshed about
+  every minute) shown in the camera's panel. Images are fetched by the site, never by the
+  browser.
+- **Collisions.** Intersections with at least three collisions in ten years in which
+  someone was killed or seriously injured (Toronto Police Service KSI data), with the
+  share involving pedestrians, cyclists and motorcyclists. Only one row per collision is
+  kept; no ages, names or injuries per person.
+- **Neighbourhoods.** The 158 neighbourhoods shaded by a chosen offence's rate per 100,000
+  residents in the latest year against the city rate.
+
 ## Findings
 
 A Findings page compares the sources side by side: rain and Bike Share use, rain and

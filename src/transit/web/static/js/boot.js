@@ -152,6 +152,7 @@ const EXPLORE = [
     ["#/map", "transit", "Transit map", "Trains, buses and streetcars where they are now, with bunched buses ringed, Bike Share docks and elevator outages."],
     ["#/map", "food", "Food map", "Places to eat with their latest DineSafe inspection, how long they have been licensed, and notable places."],
     ["#/map", "city", "City map", "Drop-in skating and swimming, beach water quality, CaféTO patios and today's events."],
+    ["#/map", "streets", "Streets map", "Traffic speeds from buses and streetcars, fire calls, road events, traffic cameras, serious collisions and neighbourhood crime rates."],
     ["#/map", "weather", "Weather map", "Rain and snow for the next 12 hours, the radar for the past hour, wind and air quality."],
   ]],
   ["Reliability", [
