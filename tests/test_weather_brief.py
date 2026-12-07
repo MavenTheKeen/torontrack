@@ -105,3 +105,14 @@ def test_hours_past_the_lookahead_are_ignored_and_heat_is_flagged():
 def test_strong_sustained_wind_without_a_gust():
     result = brief(page(temperature=15, hourly=[hour("2026-12-07T18:00:00Z", 0, wind=45)]), NOW)
     assert result["tips"] == [{"kind": "wind", "text": "Strong winds, up to 45 km/h"}]
+
+
+def test_measured_bus_slowdown_follows_rain_or_snow():
+    wet = page(temperature=15, hourly=[hour("2026-12-07T19:00:00Z", 70, "Snow")])
+    result = brief(wet, NOW, {"rain": 5.6, "snow": 18.7})
+    assert result["tips"][-1] == {
+        "kind": "bus",
+        "text": "Buses and streetcars: usually 19% slower on snowy weekdays",
+    }
+    assert [t["kind"] for t in brief(wet, NOW, {"rain": 5.6})["tips"]] == ["snow"]
+    assert [t["kind"] for t in brief(wet, NOW, {"snow": 1.0})["tips"]] == ["snow"]

@@ -24,6 +24,7 @@ COLD = [
 HOT = [(35, "Very hot: drink water often and find shade"), (30, "Hot: carry water")]
 
 LIKELY_PCT, POSSIBLE_PCT = 60, 30
+SLOWER_SHOWN_PCT = 3  # Smaller slowdowns are not worth a tip.
 STRONG_GUST, VERY_STRONG_GUST, STRONG_WIND = 50, 70, 40  # km/h
 
 
@@ -67,8 +68,10 @@ def _at(value) -> datetime | None:
         return None
 
 
-def brief(page: dict | None, now: datetime) -> dict | None:
-    """The brief, or None without a city page."""
+def brief(page: dict | None, now: datetime, slower: dict | None = None) -> dict | None:
+    """The brief, or None without a city page. `slower` gives how much longer bus and
+    streetcar trips usually take on wet and snowy weekdays, in percent (from the
+    weather-traffic finding); a tip says so when that weather is expected."""
     if not page:
         return None
     temperature = _number(page.get("temperature"))
@@ -106,6 +109,16 @@ def brief(page: dict | None, now: datetime) -> dict | None:
             "thunderstorms": ": take an umbrella",
         }[kind]
         tips.append({"kind": kind.replace(" ", "-"), "text": text})
+        usual = (slower or {}).get("snow" if kind == "snow" else "rain")
+        if usual is not None and usual >= SLOWER_SHOWN_PCT:
+            word = "snowy" if kind == "snow" else "wet"
+            tips.append(
+                {
+                    "kind": "bus",
+                    "text": f"Buses and streetcars: usually {round(usual)}% slower "
+                    f"on {word} weekdays",
+                }
+            )
 
     gust = _number(page.get("gust_kmh")) or 0
     sustained = max([wind or 0] + [_number(h.get("wind_kmh")) or 0 for h in hours])

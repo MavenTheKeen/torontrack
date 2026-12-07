@@ -186,3 +186,47 @@ def test_rain_ttc_compares_wet_and_dry_weekdays():
     worse = findings.rain_ttc(FakeConn([row(False, 29, 0.07, 244), row(True, 10, 0.10, 300)]))
     assert worse["title"].startswith("Rain stretches TTC service")
     assert findings.rain_ttc(FakeConn([row(False, 29, 0.07, 244), row(True, 4, 0.1, 250)])) is None
+
+
+def test_weather_traffic_compares_trip_times_with_dry_weekdays():
+    day, last = date(2026, 10, 13), date(2026, 12, 5)
+
+    def row(kind, days, pace):
+        return {"kind": kind, "days": days, "pace": pace, "first": day, "last": last}
+
+    found = findings.weather_traffic(
+        FakeConn([row("dry", 25, 0.95), row("rain", 8, 0.90), row("snow", 3, 0.80)])
+    )
+    assert found["title"] == "Buses and streetcars take 19% longer on snowy weekdays"
+    assert found["chart"]["x"] == ["Dry weekdays", "Wet weekdays", "Snowy weekdays"]
+    assert found["chart"]["series"][0]["values"] == [0, 5.6, 18.7]
+    assert found["numbers"] == {"rain_longer_pct": 5.6, "snow_longer_pct": 18.7}
+    assert findings.weather_traffic(FakeConn([row("dry", 25, 0.95)])) is None
+    assert findings.weather_traffic(FakeConn([row("dry", 5, 0.95), row("rain", 8, 0.9)])) is None
+
+
+def test_event_traffic_needs_ten_event_evenings():
+    day, last = date(2026, 10, 13), date(2026, 12, 5)
+
+    def row(event, days, pace):
+        return {"event": event, "days": days, "pace": pace, "first": day, "last": last,
+                "routes": 12}  # fmt: skip
+
+    found = findings.event_traffic(FakeConn([row(False, 40, 0.9), row(True, 12, 0.8)]))
+    assert found["title"].endswith("take 12% longer on event evenings")
+    assert "the 12 routes" in found["summary"]
+    assert findings.event_traffic(FakeConn([row(False, 40, 0.9), row(True, 9, 0.8)])) is None
+
+
+def test_collision_hotspots_rank_intersections():
+    rows = [
+        {"a": "FINCH AVE W", "b": "WESTON RD", "n": 24, "walking_cycling": 6},
+        {"a": "BLOOR ST W", "b": "DUFFERIN ST", "n": 20, "walking_cycling": 14},
+    ]
+    total = {"n": 9000, "wc": 4500, "wc_dark": 2250, "first": date(2016, 12, 3),
+             "last": date(2026, 11, 30)}  # fmt: skip
+    found = findings.collision_hotspots(FakeConn(rows, [total]), date(2026, 12, 7))
+    assert found["title"].startswith("Finch Ave W and Weston Rd has had the most")
+    assert found["stat"]["value"] == "50%"
+    assert "50% of those happened in the dark" in found["summary"]
+    assert found["chart"]["series"][0]["values"] == [24, 20]

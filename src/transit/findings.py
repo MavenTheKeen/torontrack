@@ -839,18 +839,260 @@ def rain_ttc(conn) -> dict | None:
     }
 
 
+# Street traffic from bus and streetcar pace (analytics.ttc_surface_pace_hourly): timetable
+# seconds covered per real second, so 0.9 means a trip took 1/0.9 = 11% longer than planned.
+TRAFFIC_HOURS = (7, 19)  # Weekday daytime, 7 a.m. to 7 p.m.
+TRAFFIC_MIN_DRY = 10
+
+
+def weather_traffic(conn) -> dict | None:
+    """How much longer buses and streetcars take on wet and snowy weekdays than dry ones."""
+    rows = conn.execute(
+        f"""WITH w AS ({WEATHER_DAYS}),
+                d AS (SELECT service_date AS day,
+                             sum(scheduled_seconds) / sum(actual_seconds) AS pace
+                      FROM analytics.ttc_surface_pace_hourly
+                      WHERE day_type = 'weekday' AND hour >= %s AND hour < %s
+                      GROUP BY 1 HAVING sum(legs) >= 2000)
+            SELECT CASE WHEN w.snow >= %s THEN 'snow' WHEN w.precip >= %s THEN 'rain'
+                        ELSE 'dry' END AS kind,
+                   count(*) AS days, avg(d.pace) AS pace, min(d.day) AS first, max(d.day) AS last
+            FROM d JOIN w USING (day) GROUP BY 1""",
+        (*TRAFFIC_HOURS, SNOW_MM, WET_MM),
+    ).fetchall()
+    by = {r["kind"]: r for r in rows}
+    dry = by.get("dry")
+    if not dry or dry["days"] < TRAFFIC_MIN_DRY:
+        return None
+    kinds = [k for k in ("rain", "snow") if by.get(k) and by[k]["days"] >= MIN_DAYS]
+    if not kinds:
+        return None
+    longer = {k: float(dry["pace"]) / float(by[k]["pace"]) - 1 for k in kinds}
+    worst = max(kinds, key=lambda k: longer[k])
+    label = {"dry": "Dry weekdays", "rain": "Wet weekdays", "snow": "Snowy weekdays"}
+    words = {"rain": "wet", "snow": "snowy"}
+    order = ["dry", *kinds]
+    return {
+        "id": "weather-traffic",
+        "numbers": {f"{k}_longer_pct": round(100 * v, 1) for k, v in longer.items()},
+        "topic": "Weather",
+        "stat": {
+            "value": f"{100 * longer[worst]:+.0f}%",
+            "label": f"bus trip time on a {words[worst]} weekday",
+        },
+        "title": (
+            f"Buses and streetcars take {abs(100 * longer[worst]):.0f}% "
+            f"{'longer' if longer[worst] >= 0 else 'less time'} on {words[worst]} weekdays"
+        ),
+        "summary": " ".join(
+            f"On {by[k]['days']} {words[k]} weekdays, trips took {abs(100 * longer[k]):.0f}% "
+            f"{'longer' if longer[k] >= 0 else 'less time'} than on {dry['days']} dry ones."
+            for k in kinds
+        )
+        + " The Status page uses these numbers when rain or snow is forecast.",
+        "chart": {
+            "kind": "bars",
+            "x": [label[k] for k in order],
+            "y_label": "Trip time against dry weekdays (%)",
+            "highlight": order.index(worst),
+            "series": [
+                {
+                    "name": "Trip time (%)",
+                    "values": [0] + [round(100 * longer[k], 1) for k in kinds],
+                }
+            ],
+        },
+        "method": (
+            "Time taken by TTC buses and streetcars between measurement stops against the "
+            "timetable, from 7 a.m. to 7 p.m. on weekdays, over every route. A wet day had at "
+            f"least {WET_MM:g} mm of precipitation and a snowy day at least {SNOW_MM:g} mm "
+            "falling at or below 0.5 °C, at the downtown weather station. Legs under a minute "
+            "of timetable or over four times it are left out."
+        ),
+        "period": [min(r["first"] for r in rows), max(r["last"] for r in rows)],
+        "sources": [
+            "TTC GTFS-realtime vehicle positions",
+            "TTC GTFS schedule",
+            "ECCC hourly weather",
+        ],
+    }
+
+
+# Routes with a stop within EVENT_ROUTE_M of one of the venues, from 6 p.m. to midnight.
+VENUES = {
+    "scotiabank arena": (43.6435, -79.3791),
+    "rogers centre": (43.6414, -79.3894),
+    "coca-cola coliseum": (43.6365, -79.4152),
+}
+EVENT_ROUTE_M = 500
+EVENT_HOURS = (18, 24)
+
+
+def event_traffic(conn) -> dict | None:
+    """Bus and streetcar trip times near the arena and stadium on event evenings."""
+    near = " OR ".join(
+        f"(111130 * sqrt(power(s.lat - {lat}, 2) + power((s.lon - ({lon})) * 0.7224, 2))"
+        f" < {EVENT_ROUTE_M})"
+        for lat, lon in VENUES.values()
+    )
+    rows = conn.execute(
+        f"""WITH version AS (SELECT feed_version FROM normalized.ttc_gtfs_versions
+                             ORDER BY loaded_at DESC LIMIT 1),
+                routes AS (SELECT DISTINCT p.route_id
+                           FROM normalized.ttc_surface_patterns p
+                           JOIN version v USING (feed_version)
+                           JOIN normalized.ttc_surface_pattern_stops ps
+                             ON ps.feed_version = p.feed_version AND ps.pattern_id = p.pattern_id
+                           JOIN normalized.ttc_surface_stops s
+                             ON s.feed_version = ps.feed_version AND s.stop_id = ps.stop_id
+                           WHERE {near}),
+                nights AS (SELECT DISTINCT (starts_at AT TIME ZONE 'America/Toronto')::date AS day
+                           FROM normalized.major_venue_starts
+                           WHERE venue = ANY(%(venues)s)
+                             AND extract(hour FROM starts_at AT TIME ZONE 'America/Toronto')
+                                 BETWEEN 17 AND 21),
+                d AS (SELECT service_date AS day,
+                             sum(scheduled_seconds) / sum(actual_seconds) AS pace
+                      FROM analytics.ttc_surface_pace_hourly
+                      WHERE route_id IN (SELECT route_id FROM routes)
+                        AND hour >= %(h0)s AND hour < %(h1)s
+                        AND service_date >= (SELECT min(starts_at)::date
+                                             FROM normalized.major_venue_starts)
+                      GROUP BY 1)
+            SELECT d.day IN (SELECT day FROM nights) AS event, count(*) AS days,
+                   avg(d.pace) AS pace, min(d.day) AS first, max(d.day) AS last,
+                   (SELECT count(*) FROM routes) AS routes
+            FROM d GROUP BY 1""",
+        {"venues": list(VENUES), "h0": EVENT_HOURS[0], "h1": EVENT_HOURS[1]},
+    ).fetchall()
+    by = {r["event"]: r for r in rows}
+    event, other = by.get(True), by.get(False)
+    if not event or not other or event["days"] < CROWD_MIN_NIGHTS:
+        return None
+    longer = float(other["pace"]) / float(event["pace"]) - 1
+    return {
+        "id": "event-traffic",
+        "numbers": {"nights": event["days"], "longer_pct": round(100 * longer, 1)},
+        "topic": "Events",
+        "stat": {
+            "value": f"{100 * longer:+.0f}%",
+            "label": "bus and streetcar trip time near the venues",
+        },
+        "title": (
+            "Buses and streetcars near the arena and stadium run as usual on event evenings"
+            if abs(longer) < 0.03
+            else f"Buses and streetcars near the arena and stadium take {abs(100 * longer):.0f}% "
+            f"{'longer' if longer > 0 else 'less time'} on event evenings"
+        ),
+        "summary": (
+            f"On {event['days']} evenings with an event at Scotiabank Arena, Rogers Centre or "
+            f"Coca-Cola Coliseum, the {event['routes']} routes that stop within {EVENT_ROUTE_M} m "
+            f"of them took {abs(100 * longer):.0f}% {'longer' if longer >= 0 else 'less time'} "
+            f"from 6 p.m. to midnight than on {other['days']} other evenings."
+        ),
+        "chart": {
+            "kind": "bars",
+            "x": ["Other evenings", "Event evenings"],
+            "y_label": "Trip time against other evenings (%)",
+            "highlight": 1,
+            "series": [{"name": "Trip time (%)", "values": [0, round(100 * longer, 1)]}],
+        },
+        "method": (
+            "Time taken by TTC buses and streetcars between measurement stops against the "
+            f"timetable, from 6 p.m. to midnight, on every route with a stop within "
+            f"{EVENT_ROUTE_M} m of one of the three venues. An event evening has an event "
+            "starting there between 5 and 9 p.m. Only evenings since the site began recording "
+            f"venue start times are compared, and at least {CROWD_MIN_NIGHTS} event evenings "
+            "are needed."
+        ),
+        "period": [min(r["first"] for r in rows), max(r["last"] for r in rows)],
+        "sources": [
+            "TTC GTFS-realtime vehicle positions",
+            "Ticketmaster Discovery API (venue start times)",
+        ],
+    }
+
+
+COLLISION_YEARS = 10
+
+
+def collision_hotspots(conn, today: date) -> dict | None:
+    """The intersections with the most collisions killing or seriously injuring someone."""
+    since = today.replace(year=today.year - COLLISION_YEARS, day=1)
+    rows = conn.execute(
+        """SELECT least(street1, street2) AS a, greatest(street1, street2) AS b,
+                  count(*) AS n, count(*) FILTER (WHERE pedestrian OR cyclist) AS walking_cycling
+           FROM normalized.ksi_collisions
+           WHERE street1 IS NOT NULL AND street2 IS NOT NULL AND occurred_at >= %s
+           GROUP BY 1, 2 ORDER BY 3 DESC, 1 LIMIT 8""",
+        (since,),
+    ).fetchall()
+    total = conn.execute(
+        """SELECT count(*) AS n, count(*) FILTER (WHERE pedestrian OR cyclist) AS wc,
+                  count(*) FILTER (WHERE (pedestrian OR cyclist)
+                                   AND light ILIKE 'dark%%') AS wc_dark,
+                  min(occurred_at)::date AS first, max(occurred_at)::date AS last
+           FROM normalized.ksi_collisions WHERE occurred_at >= %s""",
+        (since,),
+    ).fetchone()
+    if not rows or not total["n"] or total["n"] < 1000:
+        return None
+
+    def name(r):
+        return f"{r['a'].title()} and {r['b'].title()}"
+
+    top = rows[0]
+    dark = total["wc_dark"] / total["wc"] if total["wc"] else 0
+    return {
+        "id": "collision-hotspots",
+        "numbers": {"collisions": total["n"], "top": top["n"]},
+        "topic": "Streets",
+        "stat": {
+            "value": f"{_pct(total['wc'] / total['n'])}%",
+            "label": "involved someone walking or cycling",
+        },
+        "title": f"{name(top)} has had the most serious collisions of any Toronto intersection",
+        "summary": (
+            f"Of {total['n']:,} collisions in which someone was killed or seriously injured "
+            f"since {since.year}, {_pct(total['wc'] / total['n'])}% involved a pedestrian or "
+            f"cyclist, and {_pct(dark)}% of those happened in the dark. {name(top)} had "
+            f"{top['n']}, the most of any intersection. The Streets map marks every "
+            "intersection with three or more."
+        ),
+        "chart": {
+            "kind": "hbars",
+            "highlight": 0,
+            "x": [name(r) for r in rows],
+            "y_label": "Collisions killing or seriously injuring someone",
+            "series": [{"name": "Collisions", "values": [r["n"] for r in rows]}],
+        },
+        "method": (
+            "Toronto Police Service records of collisions in which someone was killed or "
+            "seriously injured, one per collision, counted at each pair of named streets. "
+            "Collisions placed along a road rather than at an intersection are not counted "
+            "here. In the dark means the police recorded the light as dark or dark with "
+            "artificial light."
+        ),
+        "period": [total["first"], total["last"]],
+        "sources": ["Toronto Police Service KSI collisions (City of Toronto Open Data)"],
+    }
+
+
 def all_findings(conn, today: date) -> list[dict]:
     found = []
     for build in (
         lambda: bikeshare_rain(conn),
         lambda: rain_ttc(conn),
+        lambda: weather_traffic(conn),
         lambda: snow_delays(conn),
         lambda: delay_causes(conn),
         lambda: countdown_accuracy(conn),
         lambda: event_crowds(conn),
+        lambda: event_traffic(conn),
         lambda: bus_bunching(conn),
         lambda: ghost_routes(conn),
         lambda: elevator_outages(conn),
+        lambda: collision_hotspots(conn, today),
         lambda: potholes(conn),
         lambda: beach_rain(conn),
         lambda: food_age(conn, today),
