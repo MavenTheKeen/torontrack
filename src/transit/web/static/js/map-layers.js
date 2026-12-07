@@ -1663,10 +1663,7 @@ function showForecastHour(view) {
   const cells = view.precipCells.get(hour.at);
   view.map.getSource("precip-grid")?.setData(cells);
   const label = view.page.querySelector(".radar-time");
-  if (label && forecastMode()) {
-    const dry = view.gridHours.every((h) => !h.precip.some((mm) => mm >= 0.1));
-    label.textContent = `${view.gridIndex ? radarTimeFmt.format(new Date(hour.at)) : "Now"}${dry ? " · dry" : ""}`;
-  }
+  if (label && forecastMode()) label.textContent = forecastLabel(view);
 }
 
 // Wind particles on a canvas over the map. Each particle drifts with the forecast wind at its
@@ -1888,7 +1885,7 @@ function startClouds(view) {
   const pattern = cloudNoise();
   const dark = prefersDark();
   const tint = dark ? [214, 220, 232] : [96, 108, 132];
-  const strength = dark ? 0.42 : 0.34;
+  const strength = dark ? 0.4 : 0.3;
   const state = { offX: 0, offY: 0, last: 0 };
   view.clouds = state;
   state.draw = () => {
@@ -1910,7 +1907,8 @@ function startClouds(view) {
         const n = noiseAt(pattern, (lon * mx - state.offX) / CLOUD_NOISE_M, (lat * my - state.offY) / CLOUD_NOISE_M);
         const edge = 1 - cover / 100;
         const t = Math.max(0, Math.min(1, (n - edge + 0.18) / 0.3));
-        const alpha = t * t * (3 - 2 * t) * (0.65 + 0.35 * n) * strength;
+        // Texture: thicker where the pattern is high, so even full cover shows cloud shapes.
+        const alpha = t * t * (3 - 2 * t) * Math.max(0, Math.min(1, 1.9 * n - 0.35)) * strength;
         if (alpha < 0.01) continue;
         const k = (y * w + x) * 4;
         px[k] = tint[0];
@@ -1984,6 +1982,13 @@ function stopRadar(view) {
   view.radarTimer = null;
 }
 
+function forecastLabel(view) {
+  const hour = forecastHour(view);
+  if (!hour) return "Forecast";
+  const dry = view.gridHours.every((h) => !h.precip.some((mm) => mm >= 0.1));
+  return `${view.gridIndex ? radarTimeFmt.format(new Date(hour.at)) : "Now"}${dry ? " · dry" : ""}`;
+}
+
 // The forecast hour is chosen with a slider; the past hour's radar plays as a loop.
 function forecastSlider(view) {
   const count = (view.gridHours || []).length;
@@ -1995,7 +2000,7 @@ function forecastSlider(view) {
     if (reduceMotion() && view.wind) view.wind.onMoveEnd();
     if (view.clouds) view.clouds.draw();
   });
-  return el("label", { class: "chip kind-chip forecast-slider" }, el("span", { class: "radar-time", "aria-live": "off" }, "Forecast"), input);
+  return el("label", { class: "chip kind-chip forecast-slider" }, el("span", { class: "radar-time", "aria-live": "off" }, forecastLabel(view)), input);
 }
 
 function weatherChips(rerender, view) {
