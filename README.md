@@ -184,74 +184,9 @@ other choices is in [engineering decisions](docs/decisions.md).
 
 ## How it works
 
-```mermaid
-flowchart TB
-    subgraph SRC["Sources"]
-        direction LR
-        RT["<b>TTC GTFS-Realtime</b><br/>subway predictions,<br/>buses, streetcars, alerts"]
-        AG["<b>Neighbouring agencies</b><br/>Brampton, MiWay,<br/>YRT/Viva, GO trains"]
-        GBFS["<b>Bike Share GBFS</b><br/>station status"]
-        GTFS["<b>GTFS schedules</b><br/>TTC, GO, agencies"]
-        EC["<b>Environment Canada</b><br/>observations, HRDPS<br/>grids, AQHI"]
-        CITY["<b>City of Toronto</b><br/>roads, events, bike lanes,<br/>DineSafe, 311, waste,<br/>recreation, delay log"]
-        MORE["<b>Ticketmaster, Wikidata</b><br/>venue events,<br/>notable places"]
-        OSM["<b>OpenStreetMap</b><br/>Protomaps basemap,<br/>BBBike extract"]
-    end
+<img src="docs/architecture.svg" width="100%" alt="How Torontrack works: live TTC and agency feeds polled every 10 to 15 seconds and other sources on a schedule, stored in PostgreSQL and modelled with dbt, then served by FastAPI through Caddy to the site">
 
-    subgraph COL["Collection"]
-        direction LR
-        TTCC["<b>ttc-collector</b><br/>every 10 s<br/>alerts every 30 s"]
-        AGC["<b>agencies-collector</b><br/>every 15 s"]
-        SCH["<b>scheduler</b><br/>weather every 6 min<br/>roads 10 min, Bike Share 15 min<br/>events 6 h, the rest daily"]
-    end
-
-    subgraph STORE["Storage and models"]
-        direction LR
-        PG[("<b>PostgreSQL 16</b><br/>raw, normalized, marts")]
-        DBT["<b>dbt</b><br/>models and data tests"]
-        OTP["<b>OpenTripPlanner 2.10</b><br/>trip planner graph"]
-        TILES["<b>Map tiles</b><br/>self-hosted street map"]
-    end
-
-    subgraph SERVE["Serving"]
-        direction LR
-        ALERTS["<b>alerts process</b><br/>line changes, health checks"]
-        EXPORT["<b>Open data export</b><br/>daily CSV and Parquet"]
-        API["<b>FastAPI</b><br/>read-only JSON, cached"]
-        CADDY["<b>Caddy</b><br/>HTTPS"]
-    end
-
-    subgraph USE["Users"]
-        direction LR
-        PUSH["<b>Browser notifications</b>"]
-        OPS["<b>Operator</b><br/>ntfy, heartbeat"]
-        WEB["<b>Torontrack site</b><br/>HTML, CSS, JS, MapLibre,<br/>installable and offline-capable"]
-    end
-
-    RT --> TTCC
-    AG --> AGC
-    GBFS & GTFS & EC & CITY & MORE --> SCH
-    TTCC & AGC & SCH --> PG
-    DBT <--> PG
-    GTFS & OSM --> OTP
-    OSM --> TILES
-    PG --> ALERTS & EXPORT & API
-    OTP --> API
-    API & TILES & EXPORT --> CADDY
-    ALERTS --> PUSH & OPS
-    CADDY --> WEB
-
-    classDef source fill:#1f2a44,stroke:#4a5a80,color:#e8ecf5
-    classDef collect fill:#b0124f,stroke:#7a0c37,color:#ffffff
-    classDef store fill:#0f5c73,stroke:#0a3f4f,color:#ffffff
-    classDef serve fill:#5b2a86,stroke:#3d1c5a,color:#ffffff
-    classDef user fill:#2e7d32,stroke:#1f5523,color:#ffffff
-    class RT,AG,GBFS,GTFS,EC,CITY,MORE,OSM source
-    class TTCC,AGC,SCH collect
-    class PG,DBT,OTP,TILES store
-    class API,CADDY,ALERTS,EXPORT serve
-    class WEB,PUSH,OPS user
-```
+The moving dots show data flowing: fast where it is collected every few seconds, slower where it is loaded on a schedule. The diagram is drawn by [scripts/architecture_diagram.py](scripts/architecture_diagram.py).
 
 Browsers only ever talk to this server, through Caddy; only the collectors and the scheduler
 call the TTC, Metrolinx, the city and the other sources. A separate alerts process sends

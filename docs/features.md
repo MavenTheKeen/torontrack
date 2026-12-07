@@ -180,7 +180,7 @@ each line. A finding appears once enough data has been collected for it. A row o
 the top gives each finding's headline number and links to it; each finding shows that
 number, its chart, method and period ([findings](findings.md)).
 
-![The findings page: Bike Share trips on wet and dry days by temperature](screenshots/site-findings.png)
+![The findings page: a tile with the headline number of each finding, then each finding with its chart](screenshots/site-findings.png)
 
 ## My street
 
