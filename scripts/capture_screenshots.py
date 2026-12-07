@@ -59,6 +59,8 @@ def capture_pages(browser) -> None:
         ("site-events", "#/events", "main h1"),
         ("site-line1", "#/line/1", "h1 .badge"),
         ("site-station", "#/station/bloor-yonge", "main h1"),
+        ("site-replay", "#/replay", ".replay-svg"),
+        ("site-developers", "#/developers", "main h1"),
     ):
         page.goto(f"{BASE}/{route}")
         page.wait_for_selector(wait, timeout=40000)
@@ -68,6 +70,14 @@ def capture_pages(browser) -> None:
     page.wait_for_selector(".map-kind-option", timeout=40000)
     page.wait_for_timeout(5000)
     page.screenshot(path=OUT / "site-map.png")
+    home = page.evaluate(
+        "({center: activeMap.map.getCenter().toArray(), zoom: activeMap.map.getZoom()})"
+    )
+    # Downtown close up: Line 1's loop at Union on its track, with any alert stretches.
+    page.evaluate("activeMap.map.jumpTo({center: [-79.383, 43.6515], zoom: 14.2})")
+    page.wait_for_timeout(3500)
+    page.screenshot(path=OUT / "site-map-downtown.png")
+    page.evaluate(f"activeMap.map.jumpTo({{center: {home['center']}, zoom: {home['zoom']}}})")
     for kind in ("food", "city", "weather"):
         open_map(page, kind)
         page.screenshot(path=OUT / f"map-{kind}.png")

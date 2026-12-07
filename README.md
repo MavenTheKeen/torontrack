@@ -23,7 +23,9 @@ weather, built entirely on open data and tracked continuously since October 2026
 | --- | --- |
 | ![Live transit map](docs/screenshots/site-map.png) | ![Food map](docs/screenshots/map-food.png) |
 | **City** | **Weather** |
-| ![City map with rinks, pools, beaches and today's events](docs/screenshots/map-city.png) | ![Weather map with wind and forecast](docs/screenshots/map-weather.png) |
+| ![City map with rinks, pools, beaches and today's events](docs/screenshots/map-city.png) | ![Weather map with precipitation and air quality](docs/screenshots/map-weather.png) |
+| **Line problems on the map** | **Day replay** |
+| ![Line 1 on its track at Union, with a closure drawn in red](docs/screenshots/site-map-downtown.png) | ![Every Line 1 train over three hours as a time-distance chart](docs/screenshots/site-replay.png) |
 
 ### Transit
 - A live map of TTC subway trains, buses and streetcars, GO Transit trains, and Brampton
@@ -66,9 +68,9 @@ weather, built entirely on open data and tracked continuously since October 2026
   nearby, and recent 311 requests in the ward, saved in the browser only.
 
 ### Weather
-- A weather map with animated wind, a twelve-hour precipitation forecast, the last hour
-  of radar, and the Air Quality Health Index at each Toronto station, with a key to what
-  its values mean.
+- A weather map with animated wind, drifting clouds, a twelve-hour precipitation forecast
+  chosen hour by hour with a slider, the last hour of radar, and the Air Quality Health
+  Index at each Toronto station on its official colour scale, with a key.
 - A forecast card with conditions, warnings, an hourly chart, and what the data says the
   coming weather tends to do to Bike Share, subway delays, beaches and potholes.
 

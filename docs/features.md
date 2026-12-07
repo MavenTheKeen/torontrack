@@ -35,6 +35,8 @@ amber for delays, reduced or modified service ([map](map.md#disrupted-stretches-
 Buses and streetcars running bunched are ringed. A small key explains the Bike Share
 colours when docks are shown.
 
+![Line 1 on its track at Union, with a closure between College and Osgoode drawn in red](screenshots/site-map-downtown.png)
+
 The basemap is built from OpenStreetMap and served by the application itself, so the
 browser makes no requests to a third-party map service.
 
@@ -117,6 +119,8 @@ hours of any of the last 90 days, as a time-distance chart: each train is a line
 station to station, and gaps over twice the station's usual and over eight minutes are
 marked ([day replay](reliability.md#day-replay)).
 
+![Day replay: every Line 1 train over three hours, with the closed stretch empty](screenshots/site-replay.png)
+
 ## Bike Share
 
 Each dock shows live availability and a summary of its trips over the last twelve months:
@@ -139,14 +143,15 @@ routes they affect ([road restrictions](roads.md)).
 
 ## Weather map
 
-The map's fourth kind plays the next twelve hours of forecast precipitation and wind, with
-the wind drawn as moving particles, or the last hour of rain and snow radar. It shows the
+The map's fourth kind shows the next twelve hours of forecast precipitation, cloud and wind,
+one hour at a time chosen with a slider, with clouds drifting and the wind drawn as moving
+particles, or the last hour of rain and snow radar. It shows the
 air quality at each Toronto station and opens the forecast, with an hourly chart and what
 the findings say the coming weather tends to do ([weather map](weather.md#weather-map)).
 The circles are the Air Quality Health Index, labelled on the map with a key to its
 ranges, and the forecast panel explains what each range means.
 
-![The weather map: wind particles over Toronto and the air quality at a station](screenshots/map-weather.png)
+![The weather map: forecast precipitation and the air quality at a station, with the key](screenshots/map-weather.png)
 
 ## Air quality
 
@@ -238,6 +243,8 @@ endpoints, `/health`, the open-data files, the closures calendar and the line st
 badges (`/badge/line/{line}.svg`) may be read from other sites. Endpoints whose sources do
 not allow passing data on (Ticketmaster listings, Metrolinx data) or that are costly (trip
 planning) are marked site-only ([site and API](site.md#public-api)).
+
+![The Developers page: quick-start examples and the endpoint list](screenshots/site-developers.png)
 
 ## Open data
 
