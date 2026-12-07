@@ -92,6 +92,7 @@ def bikeshare_rain(conn) -> dict | None:
         "id": "bikeshare-weather",
         "numbers": {"wet_fewer_pct": fewer},
         "topic": "Bike Share",
+        "stat": {"value": f"-{fewer}%", "label": "Bike Share trips on a wet day"},
         "title": f"A wet day costs Bike Share about {fewer}% of its trips",
         "summary": (
             f"At the same temperature and on the same kind of day, days with {WET_MM:g} mm "
@@ -143,6 +144,7 @@ def snow_delays(conn) -> dict | None:
         "id": "snow-delays",
         "numbers": {"snow_more_minutes_pct": more},
         "topic": "Subway",
+        "stat": {"value": f"+{more}%", "label": "subway delay minutes on a snowy day"},
         "title": f"Snow makes subway delays longer, not more frequent: {more}% more delay time",
         "summary": (
             f"On {snowy['days']} snowy winter days the TTC logged "
@@ -155,6 +157,7 @@ def snow_delays(conn) -> dict | None:
             "kind": "bars",
             "x": ["Other winter days", "Snowy days"],
             "y_label": "Delay minutes per day",
+            "highlight": 1,
             "series": [
                 {
                     "name": "Delay minutes per day",
@@ -191,6 +194,10 @@ def delay_causes(conn) -> dict | None:
     return {
         "id": "delay-causes",
         "topic": "Subway",
+        "stat": {
+            "value": f"{_pct(lead['minutes'] / total)}%",
+            "label": f"of subway delay time: {_cause(lead['cause']).lower()}",
+        },
         "title": f"{_cause(lead['cause'])} costs the subway more time than any other cause",
         "summary": (
             f"Of {total:,} minutes of subway delay logged, {_pct(lead['minutes'] / total)}% "
@@ -201,6 +208,7 @@ def delay_causes(conn) -> dict | None:
             "kind": "hbars",
             "x": [_cause(r["cause"]) for r in top],
             "y_label": "Delay minutes",
+            "highlight": 0,
             "series": [{"name": "Delay minutes", "values": [r["minutes"] for r in top]}],
         },
         "method": (
@@ -253,6 +261,10 @@ def potholes(conn) -> dict | None:
         "id": "potholes",
         "numbers": {"peak_month": peak, "correlation": round(r, 2)},
         "topic": "Streets",
+        "stat": {
+            "value": f"{max(averages):,}",
+            "label": f"pothole reports in a typical {date(2000, peak, 1):%B}",
+        },
         "title": f"Pothole reports peak in {date(2000, peak, 1):%B}, after the freeze-thaw",
         "summary": (
             f"311 pothole reports average {max(averages):,} in {date(2000, peak, 1):%B} and "
@@ -265,6 +277,7 @@ def potholes(conn) -> dict | None:
             "kind": "bars",
             "x": names,
             "y_label": "Pothole reports per month",
+            "highlight": months.index(peak),
             "series": [{"name": "Average reports", "values": averages}],
         },
         "method": (
@@ -303,6 +316,10 @@ def beach_rain(conn) -> dict | None:
         "id": "beach-rain",
         "numbers": {"dry_unsafe_pct": _pct(shares[0]), "wet_unsafe_pct": _pct(shares[-1])},
         "topic": "Beaches",
+        "stat": {
+            "value": f"{_pct(shares[-1])}%",
+            "label": "of beach days unsafe after 10 mm of rain",
+        },
         "title": (
             f"After 10 mm of rain, {_pct(shares[-1])}% of beach days fail the E. coli "
             f"standard, against {_pct(shares[0])}% after a dry day"
@@ -318,6 +335,7 @@ def beach_rain(conn) -> dict | None:
             "x": labels,
             "x_label": "Rain the day before",
             "y_label": "Beach days over the standard, %",
+            "highlight": len(labels) - 1,
             "series": [{"name": "Over the standard", "values": [round(100 * s) for s in shares]}],
         },
         "method": (
@@ -364,8 +382,8 @@ def food_age(conn, today: date) -> dict | None:
     rates = [totals[label][2] / totals[label][1] for label in labels]
     young, old = rates[0], rates[-1]
     if abs(young - old) < 0.02:
-        title = "Long-running places pass inspections about as often as new ones"
-    elif old < young:
+        return None  # No real difference: not worth a finding.
+    if old < young:
         title = (
             f"Places open 20 years or more fail {_pct(old)}% of inspections, "
             f"newer ones {_pct(young)}%"
@@ -375,6 +393,10 @@ def food_age(conn, today: date) -> dict | None:
     return {
         "id": "food-age",
         "topic": "Food",
+        "stat": {
+            "value": f"{_pct(old)}%",
+            "label": "of inspections not passed at places open 20 years or more",
+        },
         "title": title,
         "summary": (
             f"Over the last two years, {100 * young:.1f}% of inspections at places licensed at "
@@ -434,6 +456,10 @@ def ghost_routes(conn) -> dict | None:
         "id": "ghost-routes",
         "numbers": {"route": lead["route_id"], "missing": round(float(lead["missing"]), 3)},
         "topic": "Buses",
+        "stat": {
+            "value": f"{_pct(float(lead['missing']))}%",
+            "label": f"of route {lead['short_name'] or lead['route_id']} trips not seen live",
+        },
         "title": f"The {name(lead)} has the most scheduled service missing from the live feed",
         "summary": (
             f"About {_pct(float(lead['missing']))}% of the {name(lead)}'s scheduled trips "
@@ -443,6 +469,7 @@ def ghost_routes(conn) -> dict | None:
         ),
         "chart": {
             "kind": "hbars",
+            "highlight": 0,
             "x": [name(r) for r in top],
             "y_label": "Share of scheduled trips not seen (%)",
             "series": [
@@ -525,6 +552,7 @@ def event_crowds(conn) -> dict | None:
             "kind": "bars",
             "x": ["Other evenings", "Event evenings"],
             "y_label": "Median gap between trains (min)",
+            "highlight": 1,
             "series": [
                 {
                     "name": "Median gap (min)",
@@ -551,57 +579,74 @@ def event_crowds(conn) -> dict | None:
 
 
 COUNTDOWN_LEADS = (10, 5, 2)
-COUNTDOWN_MIN_SAMPLES = 1000
+COUNTDOWN_MIN_SAMPLES = 1000  # Arrivals per line at 2 minutes out.
+COUNTDOWN_MIN_DAYS = 7
 
 
 def countdown_accuracy(conn) -> dict | None:
-    """How close TTC's subway countdown was to the arrival, 10, 5 and 2 minutes ahead."""
+    """How much later than the 2-minute countdown subway trains reach the platform, by
+    line, and how often the countdown is within a minute at 10, 5 and 2 minutes out."""
     rows = conn.execute(
-        """SELECT v.lead, count(*) AS samples,
+        """SELECT e.route_id, v.lead, count(*) AS samples,
                   avg((abs(extract(epoch FROM e.predicted_arrival - v.said)) <= 60)::int)
                     AS within_minute,
-                  avg((e.predicted_arrival - v.said > interval '60 seconds')::int) AS late,
                   percentile_cont(0.5) WITHIN GROUP
-                    (ORDER BY abs(extract(epoch FROM e.predicted_arrival - v.said))) AS median_off,
+                    (ORDER BY extract(epoch FROM e.predicted_arrival - v.said)) AS median_late,
                   min(e.service_date) AS first, max(e.service_date) AS last
            FROM normalized.ttc_train_stop_events e
            CROSS JOIN LATERAL (VALUES (10, e.countdown_10), (5, e.countdown_5),
                                       (2, e.countdown_2)) AS v (lead, said)
            WHERE v.said IS NOT NULL AND e.passed_at IS NOT NULL
              AND e.service_date >= current_date - 28
-           GROUP BY v.lead"""
+           GROUP BY 1, 2"""
     ).fetchall()
-    by = {r["lead"]: r for r in rows}
-    if any(by.get(n) is None or by[n]["samples"] < COUNTDOWN_MIN_SAMPLES for n in COUNTDOWN_LEADS):
+    two = sorted(
+        (r for r in rows if r["lead"] == 2 and r["samples"] >= COUNTDOWN_MIN_SAMPLES),
+        key=lambda r: r["route_id"],
+    )
+    if len(two) < 2:
         return None
-    five = by[5]
+    first, last = min(r["first"] for r in rows), max(r["last"] for r in rows)
+    if (last - first).days + 1 < COUNTDOWN_MIN_DAYS:
+        return None
+
+    def within(lead):
+        part = [r for r in rows if r["lead"] == lead]
+        n = sum(r["samples"] for r in part)
+        return sum(float(r["within_minute"]) * r["samples"] for r in part) / n
+
+    worst = max(two, key=lambda r: float(r["median_late"]))
+    best = min(two, key=lambda r: float(r["median_late"]))
+    late = float(worst["median_late"]) / 60
     return {
         "id": "countdown-accuracy",
-        "numbers": {
-            f"within_minute_{n}": round(float(by[n]["within_minute"]), 3) for n in COUNTDOWN_LEADS
-        },
+        "numbers": {f"within_minute_{n}": round(within(n), 3) for n in COUNTDOWN_LEADS},
         "topic": "Subway",
+        "stat": {
+            "value": f"+{late:.1f} min",
+            "label": f'Line {worst["route_id"]} arrival after "2 minutes"',
+        },
         "title": (
-            f"When the countdown says 5 minutes, the train comes within a minute of that "
-            f"{_pct(float(five['within_minute']))}% of the time"
+            f"When the countdown says 2 minutes, a Line {worst['route_id']} train typically "
+            f"arrives {late:.1f} minutes later than that"
         ),
         "summary": (
-            f"Across {sum(by[n]['samples'] for n in COUNTDOWN_LEADS):,} subway arrivals, "
-            f"TTC's countdown was within a minute of the arrival "
-            f"{_pct(float(by[10]['within_minute']))}% of the time at 10 minutes out, "
-            f"{_pct(float(five['within_minute']))}% at 5 and "
-            f"{_pct(float(by[2]['within_minute']))}% at 2. When it was off at 5 minutes, "
-            f"the train was more often late than early: {_pct(float(five['late']))}% of "
-            f"trains came over a minute later than the 5-minute countdown said."
+            f"Across {sum(r['samples'] for r in rows):,} subway arrivals, the countdown was "
+            f"within a minute of the arrival {_pct(within(10))}% of the time at 10 minutes "
+            f"out, {_pct(within(5))}% at 5 and {_pct(within(2))}% at 2. Misses lean late, "
+            f"not early: at 2 minutes the typical Line {worst['route_id']} train came "
+            f"{late:.1f} minutes after the countdown, a Line {best['route_id']} train "
+            f"{float(best['median_late']) / 60:.1f}."
         ),
         "chart": {
-            "kind": "bars",
-            "x": [f"{n} min out" for n in COUNTDOWN_LEADS],
-            "y_label": "Arrived within a minute of the countdown (%)",
+            "kind": "hbars",
+            "x": [f"Line {r['route_id']}" for r in two],
+            "y_label": "Typical minutes later than the 2-minute countdown",
+            "highlight": two.index(worst),
             "series": [
                 {
-                    "name": "Within a minute (%)",
-                    "values": [_pct(float(by[n]["within_minute"])) for n in COUNTDOWN_LEADS],
+                    "name": "Minutes later",
+                    "values": [max(0.0, round(float(r["median_late"]) / 60, 1)) for r in two],
                 }
             ],
         },
@@ -609,11 +654,188 @@ def countdown_accuracy(conn) -> dict | None:
             "For each subway train and platform, the site keeps the prediction from the first "
             "feed update in which the train was 9 to 10, 4 to 5 and 1 to 2 minutes away, and "
             "compares it with the final prediction of a visit the train completed, which is "
-            "when it reached the platform. The last 28 days; at least "
-            f"{COUNTDOWN_MIN_SAMPLES:,} arrivals at each lead."
+            "when it reached the platform. The chart shows the median difference at 2 minutes "
+            "out for each line. The last 28 days; shown once there are "
+            f"{COUNTDOWN_MIN_DAYS} days and at least {COUNTDOWN_MIN_SAMPLES:,} arrivals per line."
+        ),
+        "period": [first, last],
+        "sources": ["TTC GTFS-realtime predictions"],
+    }
+
+
+BUNCH_MIN_HEADWAYS = 20000
+
+
+def bus_bunching(conn) -> dict | None:
+    """The bus and streetcar routes whose vehicles most often arrive bunched."""
+    rows = conn.execute(
+        """WITH names AS (
+             SELECT DISTINCT ON (route_id) route_id, short_name, long_name
+             FROM normalized.ttc_surface_routes ORDER BY route_id, feed_version DESC)
+           SELECT r.route_id, min(n.short_name) AS short_name, min(n.long_name) AS long_name,
+                  sum(r.bunched) AS bunched, sum(r.headways) AS headways,
+                  sum(r.bunched)::float / sum(r.headways) AS share,
+                  min(r.service_date) AS first, max(r.service_date) AS last
+           FROM analytics.ttc_surface_reliability_daily r
+           LEFT JOIN names n USING (route_id)
+           GROUP BY 1
+           HAVING sum(r.headways) >= %s AND count(DISTINCT r.service_date) >= 28
+           ORDER BY 6 DESC""",
+        (BUNCH_MIN_HEADWAYS,),
+    ).fetchall()
+    if len(rows) < 20:
+        return None
+    overall = sum(r["bunched"] for r in rows) / sum(r["headways"] for r in rows)
+    top, lead = rows[:8], rows[0]
+
+    def name(r):
+        return f"{r['short_name'] or r['route_id']} {r['long_name'] or ''}".strip()
+
+    share = float(lead["share"])
+    return {
+        "id": "bus-bunching",
+        "numbers": {"route": lead["route_id"], "share": round(share, 3)},
+        "topic": "Buses",
+        "stat": {"value": f"{_pct(share)}%", "label": f"of {name(lead)} arrivals bunched"},
+        "title": (
+            f"The {name(lead)} bunches more than any other route: {_pct(share)}% of its "
+            f"vehicles arrive right behind another"
+        ),
+        "summary": (
+            f"On the {name(lead)}, {_pct(share)}% of arrivals at a stop came within a quarter "
+            f"of the scheduled gap of the vehicle before, against {_pct(overall)}% across "
+            f"{len(rows)} busy routes. Bunching leaves a long wait behind the pair."
+        ),
+        "chart": {
+            "kind": "hbars",
+            "x": [name(r) for r in top],
+            "y_label": "Arrivals bunched, %",
+            "highlight": 0,
+            "series": [{"name": "Bunched (%)", "values": [_pct(float(r["share"])) for r in top]}],
+        },
+        "method": (
+            "Measured gaps between consecutive TTC buses and streetcars at each stop, from the "
+            "live vehicle positions. An arrival is bunched when it came less than a quarter of "
+            "the scheduled headway after the vehicle before. Routes with at least "
+            f"{BUNCH_MIN_HEADWAYS:,} measured gaps over 28 days or more."
         ),
         "period": [min(r["first"] for r in rows), max(r["last"] for r in rows)],
-        "sources": ["TTC GTFS-realtime predictions"],
+        "sources": ["TTC GTFS-realtime vehicle positions", "TTC GTFS schedule"],
+    }
+
+
+def elevator_outages(conn) -> dict | None:
+    """The subway stations whose elevators were out of service longest."""
+    rows = conn.execute(
+        """SELECT station_name, count(*) AS outages,
+                  sum(duration_minutes) / 60.0 AS hours, min(first_seen_at) AS first
+           FROM analytics.ttc_elevator_outages
+           WHERE device_type ILIKE 'elevator%%' AND duration_minutes IS NOT NULL
+           GROUP BY 1 ORDER BY 3 DESC"""
+    ).fetchall()
+    if len(rows) < 20:
+        return None
+    first = min(r["first"] for r in rows).date()
+    top, lead = rows[:8], rows[0]
+    total = sum(float(r["hours"]) for r in rows)
+    hours = round(float(lead["hours"]))
+    return {
+        "id": "elevator-outages",
+        "numbers": {"station": lead["station_name"], "hours": hours},
+        "topic": "Accessibility",
+        "stat": {"value": f"{hours:,} h", "label": f"elevators out at {lead['station_name']}"},
+        "title": (
+            f"{lead['station_name']} station's elevators were out of service longer than any "
+            f"other station's: {hours:,} hours"
+        ),
+        "summary": (
+            f"Elevators at {len(rows)} subway stations were out of service for {round(total):,} "
+            f"hours in all. {lead['station_name']} alone accounts for {_pct(hours / total)}%, "
+            f"over {lead['outages']} outages; the eight stations below account for "
+            f"{_pct(sum(float(r['hours']) for r in top) / total)}%."
+        ),
+        "chart": {
+            "kind": "hbars",
+            "x": [r["station_name"] for r in top],
+            "y_label": "Hours out of service",
+            "highlight": 0,
+            "series": [{"name": "Hours", "values": [round(float(r["hours"])) for r in top]}],
+        },
+        "method": (
+            "TTC service alerts for elevators, each from the first poll that listed it to the "
+            "first that did not. An outage already listed when collection began counts from "
+            "that moment, so its hours are a lower bound. Hours at a station add up across "
+            "its elevators."
+        ),
+        "period": [first, date.today()],
+        "sources": ["TTC GTFS-realtime service alerts"],
+    }
+
+
+RAIN_TTC_MIN_DAYS = 10
+
+
+def rain_ttc(conn) -> dict | None:
+    """Measured bus and subway service on wet weekdays against dry ones."""
+    rows = conn.execute(
+        f"""WITH w AS ({WEATHER_DAYS}),
+                b AS (SELECT service_date AS day,
+                             sum(long_gaps)::float / sum(headways) AS long_share,
+                             sum(bunched)::float / sum(headways) AS bunched_share
+                      FROM analytics.ttc_surface_reliability_daily
+                      WHERE day_type = 'weekday' GROUP BY 1),
+                s AS (SELECT service_date AS day, avg(headway_seconds) AS headway
+                      FROM analytics.ttc_headways
+                      WHERE NOT implausible AND NOT spans_collection_gap
+                        AND NOT outside_service AND extract(isodow FROM service_date) < 6
+                      GROUP BY 1)
+            SELECT w.precip >= %s AS wet, count(*) AS days,
+                   avg(b.long_share) AS long_share, avg(b.bunched_share) AS bunched_share,
+                   avg(s.headway) AS headway, min(b.day) AS first, max(b.day) AS last
+            FROM b JOIN s USING (day) JOIN w USING (day)
+            GROUP BY 1""",
+        (WET_MM,),
+    ).fetchall()
+    by = {r["wet"]: r for r in rows}
+    if any(by.get(k) is None or by[k]["days"] < RAIN_TTC_MIN_DAYS for k in (True, False)):
+        return None
+    wet, dry = by[True], by[False]
+    dl, wl = 100 * float(dry["long_share"]), 100 * float(wet["long_share"])
+    change = float(wet["headway"]) / float(dry["headway"]) - 1
+    small = abs(wl - dl) < 1.5 and abs(change) < 0.05
+    title = (
+        f"Rain barely changes TTC service: long gaps between buses go from {dl:.1f}% to {wl:.1f}%"
+        if small
+        else f"Rain stretches TTC service: long gaps between buses go from {dl:.1f}% to {wl:.1f}%"
+    )
+    return {
+        "id": "rain-ttc",
+        "numbers": {"dry_long_pct": round(dl, 1), "wet_long_pct": round(wl, 1)},
+        "topic": "Weather",
+        "stat": {"value": f"{wl - dl:+.1f} pts", "label": "long bus gaps on a wet weekday"},
+        "title": title,
+        "summary": (
+            f"On {wet['days']} wet weekdays ({WET_MM:g} mm of rain or more), {wl:.1f}% of gaps "
+            f"between buses and streetcars were long, against {dl:.1f}% on {dry['days']} dry "
+            f"weekdays. The average gap between subway trains was {_pct(abs(change))}% "
+            f"{'longer' if change >= 0 else 'shorter'}. "
+            "Bike Share, by contrast, loses about a quarter of its trips on a wet day."
+        ),
+        "chart": {
+            "kind": "bars",
+            "x": ["Dry weekdays", "Wet weekdays"],
+            "y_label": "Bus and streetcar gaps that were long, %",
+            "highlight": 1,
+            "series": [{"name": "Long gaps (%)", "values": [round(dl, 1), round(wl, 1)]}],
+        },
+        "method": (
+            "Measured gaps between TTC buses and streetcars at each stop, and between subway "
+            "trains at each platform, on weekdays. A long gap is more than twice the scheduled "
+            "headway. A wet day had at least 1 mm of precipitation at the downtown weather "
+            "station. Only days since live measurement began are compared."
+        ),
+        "period": [min(r["first"] for r in rows), max(r["last"] for r in rows)],
+        "sources": ["TTC GTFS-realtime", "ECCC hourly weather"],
     }
 
 
@@ -621,14 +843,17 @@ def all_findings(conn, today: date) -> list[dict]:
     found = []
     for build in (
         lambda: bikeshare_rain(conn),
+        lambda: rain_ttc(conn),
         lambda: snow_delays(conn),
         lambda: delay_causes(conn),
+        lambda: countdown_accuracy(conn),
+        lambda: event_crowds(conn),
+        lambda: bus_bunching(conn),
+        lambda: ghost_routes(conn),
+        lambda: elevator_outages(conn),
         lambda: potholes(conn),
         lambda: beach_rain(conn),
         lambda: food_age(conn, today),
-        lambda: ghost_routes(conn),
-        lambda: event_crowds(conn),
-        lambda: countdown_accuracy(conn),
     ):
         try:
             result = build()

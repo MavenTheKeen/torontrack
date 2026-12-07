@@ -468,24 +468,35 @@ function findingChart(c) {
     return el("div", { class: "finding-chart" },
       el("ul", { class: "hbars", "aria-label": c.y_label }, c.x.map((label, i) => {
         const v = c.series[0].values[i];
-        return el("li", { style: { "--k": i } }, el("span", { class: "hbar-label" }, label),
+        return el("li", { class: i === c.highlight ? "hot" : null, style: { "--k": i } }, el("span", { class: "hbar-label" }, label),
           el("span", { class: "hbar-track" }, hbarFill((100 * v) / max)),
           el("span", { class: "hbar-value" }, numberFmt.format(v)));
       })));
   }
-  const W = 600, H = 280, L = 70, R = 10, T = 14, B = 58;
+  // Drawn at the width it is shown, so text stays at its CSS size on a phone and a desktop.
+  const W = Math.round(Math.max(300, Math.min(640, (main.clientWidth || 640) - 40))), H = 230, L = 58, R = 8, T = 22, B = c.x_label ? 52 : 32;
   const x = (i) => L + ((W - L - R) * (i + 0.5)) / c.x.length;
   const y = (v) => T + (H - T - B) * (1 - v / max);
   const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => svgNode("g", {},
     svgNode("line", { x1: L, x2: W - R, y1: y(max * f), y2: y(max * f), class: "grid" }),
     svgNode("text", { x: L - 6, y: y(max * f) + 4, "text-anchor": "end", class: "tick" }, numberFmt.format(Math.round(max * f)))));
   const every = Math.ceil(c.x.length / 6);
-  const labels = c.x.map((label, i) => (i % every ? null : svgNode("text", { x: x(i), y: H - B + 24, "text-anchor": "middle", class: "tick" }, label)));
+  const labels = c.x.map((label, i) => (i % every ? null : svgNode("text", { x: x(i), y: H - B + 20, "text-anchor": "middle", class: "tick" }, label)));
   let marks;
   if (c.kind === "bars") {
-    const width = ((W - L - R) / c.x.length) * 0.6;
-    marks = c.series[0].values.map((v, i) => (v == null ? null : svgNode("rect", { x: x(i) - width / 2, y: y(v), width, height: y(0) - y(v), class: "bar series-0" },
-      svgNode("title", {}, `${c.x[i]}: ${numberFmt.format(v)}`))));
+    const width = Math.min(72, ((W - L - R) / c.x.length) * 0.6);
+    const few = c.x.length <= 6; // Every bar labelled when there are few; else only the highlighted one.
+    marks = c.series[0].values.map((v, i) => {
+      if (v == null) return null;
+      const x0 = x(i) - width / 2, top = y(v), r = Math.min(4, width / 2, y(0) - top);
+      const hot = c.highlight == null || i === c.highlight;
+      const group = svgNode("g", {},
+        svgNode("path", { d: `M${x0},${y(0)}V${top + r}Q${x0},${top} ${x0 + r},${top}H${x0 + width - r}Q${x0 + width},${top} ${x0 + width},${top + r}V${y(0)}Z`, class: `bar series-0${hot ? "" : " dim"}` },
+          svgNode("title", {}, `${c.x[i]}: ${numberFmt.format(v)}`)),
+        few || i === c.highlight ? svgNode("text", { x: x(i), y: top - 6, "text-anchor": "middle", class: `bar-value${hot ? " hot" : ""}` }, numberFmt.format(v)) : null);
+      group.style.setProperty("--k", i); // A property, not a style attribute: the CSP allows it.
+      return group;
+    });
   } else {
     marks = c.series.map((s, k) => {
       const runs = [];
@@ -501,7 +512,7 @@ function findingChart(c) {
   }
   const svg = svgNode("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `${c.y_label} by ${c.x_label || "group"}` },
     grid, labels, marks,
-    c.x_label ? svgNode("text", { x: (L + W - R) / 2, y: H - 6, "text-anchor": "middle", class: "axis-label" }, c.x_label) : null);
+    c.x_label ? svgNode("text", { x: (L + W - R) / 2, y: H - 8, "text-anchor": "middle", class: "axis-label" }, c.x_label) : null);
   return el("div", { class: "finding-chart" }, el("p", { class: "muted small chart-y" }, c.y_label), svg, legend);
 }
 
@@ -524,9 +535,10 @@ const findingObserver = "IntersectionObserver" in window
 
 function findingCard(f) {
   const [first, last] = f.period.map((d) => findingDayFmt.format(new Date(`${String(d).slice(0, 10)}T00:00:00Z`)));
-  const card = el("article", { class: "card finding", id: f.id },
-    el("p", { class: "sheet-kicker" }, f.topic),
-    el("h2", {}, f.title),
+  const card = el("article", { class: "card finding", id: `finding-${f.id}` },
+    el("div", { class: "finding-head" },
+      el("div", {}, el("p", { class: "sheet-kicker" }, f.topic), el("h2", {}, f.title)),
+      f.stat ? el("p", { class: "finding-stat" }, el("strong", {}, f.stat.value), el("span", {}, f.stat.label)) : null),
     el("p", {}, f.summary),
     findingChart(f.chart),
     el("details", { class: "finding-method" },
@@ -541,11 +553,28 @@ function findingCard(f) {
   return card;
 }
 
+// One tile per finding: its headline number, linking down to the finding.
+function findingsOverview(list) {
+  const tiles = list.filter((f) => f.stat);
+  if (tiles.length < 3) return null;
+  return el("nav", { class: "findings-overview", "aria-label": "Findings at a glance" },
+    tiles.map((f) => {
+      const tile = el("a", { class: "finding-tile", href: `#/findings`, "data-target": `finding-${f.id}` },
+        el("span", { class: "sheet-kicker" }, f.topic), el("strong", {}, f.stat.value), el("span", { class: "small" }, f.stat.label));
+      tile.addEventListener("click", (event) => {
+        event.preventDefault();
+        document.getElementById(tile.dataset.target)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+      });
+      return tile;
+    }));
+}
+
 async function renderFindings() {
   const data = await api("/api/findings");
   return [
     el("h1", {}, "Findings"),
     el("p", {}, "What the data collected here shows when the sources are put side by side: transit, Bike Share, weather and the city's open data. Each finding is recomputed from the stored data, with its method and period below it."),
+    findingsOverview(data.findings),
     data.findings.length ? data.findings.map(findingCard) : el("p", { class: "muted" }, "Findings appear once enough data has been collected."),
   ];
 }

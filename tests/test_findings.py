@@ -121,16 +121,68 @@ def test_event_crowds_compares_event_evenings_once_there_are_enough():
     )
 
 
-def test_countdown_accuracy_needs_enough_arrivals_at_each_lead():
-    day = date(2026, 12, 5)
+def test_countdown_accuracy_shows_how_late_each_line_runs_against_two_minutes():
+    def row(route, lead, within, late, samples=5000, last=date(2026, 12, 20)):
+        return {"route_id": route, "lead": lead, "samples": samples, "within_minute": within,
+                "median_late": late, "first": date(2026, 12, 5), "last": last}  # fmt: skip
 
-    def row(lead, within, late=0.2, samples=5000):
-        return {"lead": lead, "samples": samples, "within_minute": within, "late": late,
-                "median_off": 30, "first": day, "last": date(2026, 12, 20)}  # fmt: skip
+    rows = [row(r, lead, w, late) for r, late in (("1", 90), ("4", 12))
+            for lead, w in ((10, 0.25), (5, 0.3), (2, 0.4))]  # fmt: skip
+    found = findings.countdown_accuracy(FakeConn(rows))
+    assert found["title"] == (
+        "When the countdown says 2 minutes, a Line 1 train typically arrives 1.5 minutes "
+        "later than that"
+    )
+    assert found["chart"]["x"] == ["Line 1", "Line 4"]
+    assert found["chart"]["series"][0]["values"] == [1.5, 0.2]
+    assert found["chart"]["highlight"] == 0
+    assert "30,000 subway arrivals" in found["summary"]
+    assert "40% at 2" in found["summary"]
+    # Too few days or too few arrivals per line: no finding yet.
+    short = [dict(r, last=date(2026, 12, 7)) for r in rows]
+    assert findings.countdown_accuracy(FakeConn(short)) is None
+    thin = [dict(r, samples=200) if r["route_id"] == "4" else r for r in rows]
+    assert findings.countdown_accuracy(FakeConn(thin)) is None
 
-    found = findings.countdown_accuracy(FakeConn([row(10, 0.55), row(5, 0.78), row(2, 0.93)]))
-    assert found["title"].endswith("within a minute of that 78% of the time")
-    assert found["chart"]["series"][0]["values"] == [55, 78, 93]
-    assert "15,000 subway arrivals" in found["summary"]
-    few = [row(10, 0.55), row(5, 0.78, samples=200), row(2, 0.93)]
-    assert findings.countdown_accuracy(FakeConn(few)) is None
+
+def test_bus_bunching_ranks_routes_by_bunched_share():
+    day = date(2026, 11, 1)
+    routes = [
+        {"route_id": str(n), "short_name": str(n), "long_name": f"Route {n}", "bunched": 100 - n,
+         "headways": 1000, "share": (100 - n) / 1000, "first": day, "last": date(2026, 12, 1)}
+        for n in range(25)
+    ]  # fmt: skip
+    found = findings.bus_bunching(FakeConn(routes))
+    assert found["title"].startswith("The 0 Route 0 bunches more than any other route: 10%")
+    assert found["chart"]["x"][:2] == ["0 Route 0", "1 Route 1"]
+    assert found["stat"]["value"] == "10%"
+    assert findings.bus_bunching(FakeConn(routes[:5])) is None
+
+
+def test_elevator_outages_names_the_station_with_the_most_hours():
+    seen = datetime(2026, 10, 9, 12, tzinfo=UTC)
+    rows = [{"station_name": f"Station {n}", "outages": 3, "hours": 100 - n, "first": seen}
+            for n in range(25)]  # fmt: skip
+    found = findings.elevator_outages(FakeConn(rows))
+    assert found["title"] == (
+        "Station 0 station's elevators were out of service longer than any other station's: "
+        "100 hours"
+    )
+    assert found["period"][0] == date(2026, 10, 9)
+    assert findings.elevator_outages(FakeConn(rows[:5])) is None
+
+
+def test_rain_ttc_compares_wet_and_dry_weekdays():
+    day, last = date(2026, 10, 13), date(2026, 12, 5)
+
+    def row(wet, days, long_share, headway):
+        return {"wet": wet, "days": days, "long_share": long_share, "bunched_share": 0.1,
+                "headway": headway, "first": day, "last": last}  # fmt: skip
+
+    found = findings.rain_ttc(FakeConn([row(False, 29, 0.072, 244), row(True, 10, 0.074, 251)]))
+    assert found["title"].startswith("Rain barely changes TTC service")
+    assert found["chart"]["series"][0]["values"] == [7.2, 7.4]
+    assert "3% longer" in found["summary"]
+    worse = findings.rain_ttc(FakeConn([row(False, 29, 0.07, 244), row(True, 10, 0.10, 300)]))
+    assert worse["title"].startswith("Rain stretches TTC service")
+    assert findings.rain_ttc(FakeConn([row(False, 29, 0.07, 244), row(True, 4, 0.1, 250)])) is None
