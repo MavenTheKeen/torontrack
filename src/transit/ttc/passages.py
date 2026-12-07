@@ -13,6 +13,7 @@ small step backwards is GPS noise and is ignored.
 
 from datetime import datetime, timedelta
 
+from transit import traffic
 from transit.ttc.matching import locate, pattern_index
 
 # Positions further apart than this are not interpolated between.
@@ -61,6 +62,7 @@ def record(conn, version: str, now: datetime) -> dict:
         (now - VEHICLE_FRESH,),
     ).fetchall()
     passages, updates, resets = [], [], []
+    speeds: dict = {}
     for v in vehicles:
         previous = progress.get(v["vehicle_id"])
         if previous and previous["reported_at"] >= v["reported_at"]:
@@ -75,6 +77,9 @@ def record(conn, version: str, now: datetime) -> dict:
         if same and 0 < previous["position"] - position < BACKWARD_NOISE:
             # Jitter: keep the furthest position so no stop is crossed twice.
             current["position"] = previous["position"]
+        traffic.add(
+            speeds, pattern, traffic.step_segments(previous, current, pattern), v["reported_at"]
+        )
         for k, passed_at, gap in crossings(previous, current, pattern):
             passages.append(
                 (
@@ -98,6 +103,7 @@ def record(conn, version: str, now: datetime) -> dict:
             ) as copy:
                 for row in passages:
                     copy.write_row(row)
+        traffic.store(cur, speeds)
         cur.executemany(
             """INSERT INTO ops.ttc_vehicle_progress
                (vehicle_id, feed_version, pattern_id, position, reported_at)
@@ -112,4 +118,5 @@ def record(conn, version: str, now: datetime) -> dict:
                WHERE vehicle_id = ANY(%s) OR reported_at < %s OR feed_version <> %s""",
             (resets, now - FORGET_AFTER, version),
         )
-    return {"passages": len(passages), "tracked": len(updates)}
+    traffic.roll_up(conn, version, now)
+    return {"passages": len(passages), "tracked": len(updates), "segments": len(speeds)}

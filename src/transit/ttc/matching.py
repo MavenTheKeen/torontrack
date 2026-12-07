@@ -11,6 +11,8 @@ detour, or on its way to a garage).
 import math
 import threading
 
+from transit.traffic import cumulative
+
 # Matching considers patterns with at least this share of their direction's trips.
 MATCH_SHARE = 0.03
 MATCH_DISTANCE_M = 120
@@ -105,6 +107,7 @@ def index_rows(rows) -> dict[str, list[dict]]:
         for i, stop_id in enumerate(pattern["stops"]):
             pattern["order"].setdefault(stop_id, i)
         pattern["measured"] = measured_stops(pattern["offsets"])
+        pattern["dist"] = cumulative(pattern["xy"])
         routes.setdefault(pattern["route"], []).append(pattern)
     return routes
 

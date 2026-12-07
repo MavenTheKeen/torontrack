@@ -267,6 +267,20 @@ models:
       - name: wait_p90_seconds
         data_tests:
           - not_null
+  - name: ttc_surface_pace_hourly
+    description: >-
+      Timetable and real seconds of bus and streetcar travel per completed service day,
+      hour, route and direction; their ratio is the pace used by the street traffic findings.
+    columns:
+      - name: service_date
+        data_tests:
+          - not_null
+      - name: scheduled_seconds
+        data_tests:
+          - not_null
+      - name: actual_seconds
+        data_tests:
+          - not_null
   - name: ttc_on_time_buffers
     description: The last 28 days of ttc_on_time_daily, for on-time estimates in the trip planner.
     columns:
