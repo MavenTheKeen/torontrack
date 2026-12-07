@@ -452,20 +452,78 @@ async function savedSection(lineData) {
 // tips, any warning in force, and Downtown's Air Quality Health Index.
 const aqhiHourFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "numeric" });
 const AQHI_CLASS = { Low: "ok", Moderate: "warn", High: "bad", "Very high": "bad" };
-const TIP_ICONS = {
-  cold: ["M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0z", "M12 11v5"],
-  hot: ["M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z", "M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
-  rain: ["M3 12a9 9 0 0 1 18 0z", "M12 12v6a2 2 0 0 1-4 0"],
-  thunderstorms: ["M3 12a9 9 0 0 1 18 0z", "M12 12v6a2 2 0 0 1-4 0"],
-  snow: ["M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9", "M9.5 4.5L12 6l2.5-1.5M9.5 19.5L12 18l2.5 1.5"],
-  "freezing-rain": ["M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"],
-  wind: ["M3 8h11a3 3 0 1 0-3-3", "M3 12h16a3 3 0 1 1-3 3", "M3 16h7"],
-  warning: ["M12 3l10 18H2z", "M12 10v5M12 18v.5"],
+// Weather icons: small filled drawings on a 48-unit grid, animated in app.css (rain falls,
+// snow drifts, rays turn, wind streams) and still when the visitor prefers reduced motion.
+const WX_CLOUD = "M14 35a8 8 0 0 1-1-15.9A11 11 0 0 1 34 17.2 9 9 0 0 1 35 35z";
+const WX_SUN_RAYS = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+  const r = (a * Math.PI) / 180;
+  const p = (d) => `${(24 + d * Math.cos(r)).toFixed(1)} ${(24 + d * Math.sin(r)).toFixed(1)}`;
+  return `M${p(13.5)}L${p(19)}`;
+}).join("");
+
+function wxSun({ x = 0, y = 0, scale = 1 } = {}) {
+  return svgNode("g", { transform: `translate(${x} ${y}) scale(${scale})` },
+    svgNode("g", { class: "wx-rays" }, svgNode("path", { d: WX_SUN_RAYS, class: "wx-ray" })),
+    svgNode("circle", { cx: 24, cy: 24, r: 9, class: "wx-sun" }));
+}
+const wxCloud = (dy = 0, extra = "") => svgNode("g", { transform: `translate(0 ${dy})` }, svgNode("path", { d: WX_CLOUD, class: `wx-cloud ${extra}` }));
+const wxDrops = (cls) => [14, 22, 30].map((x, k) => svgNode("path", { d: `M${x + 2} 32l-2.5 7`, class: `wx-drop ${cls}`, "data-k": k }));
+const wxFlakes = () => [15, 24, 33].map((x, k) => svgNode("circle", { cx: x, cy: 36, r: 3, class: "wx-flake", "data-k": k }));
+
+const WX_ICONS = {
+  sun: () => [wxSun()],
+  moon: () => [svgNode("path", { d: "M30 8a16 16 0 1 0 10 26A13 13 0 0 1 30 8z", class: "wx-moon" })],
+  partly: () => [wxSun({ x: -2, y: -4, scale: 0.7 }), wxCloud(5, "wx-drift")],
+  cloud: () => [svgNode("path", { d: WX_CLOUD, class: "wx-cloud wx-back", transform: "translate(6 -6) scale(0.8)" }), wxCloud(2, "wx-drift")],
+  fog: () => [wxCloud(-4), ...[34, 40].map((y, k) => svgNode("path", { d: `M10 ${y}h28`, class: "wx-fog", "data-k": k }))],
+  rain: () => [wxCloud(-6), ...wxDrops("wx-rain")],
+  "freezing-rain": () => [wxCloud(-6), ...wxDrops("wx-rain wx-ice")],
+  snow: () => [wxCloud(-6), ...wxFlakes()],
+  thunderstorms: () => [wxCloud(-6), svgNode("path", { d: "M27 22l-9 13h6l-4 11 13-15h-6l4-9z", class: "wx-bolt" })],
+  wind: () => ["M6 16h22a5 5 0 1 0-5-5", "M6 25h32a5 5 0 1 1-5 5", "M6 34h16"].map((d, k) => svgNode("path", { d, class: "wx-wind", "data-k": k })),
+  cold: () => [
+    svgNode("path", { d: "M20 30V9a4 4 0 0 1 8 0v21a8 8 0 1 1-8 0z", class: "wx-glass" }),
+    svgNode("rect", { x: 22, y: 14, width: 4, height: 20, rx: 2, class: "wx-mercury" }),
+    svgNode("circle", { cx: 24, cy: 36, r: 5, class: "wx-bulb" }),
+    ...[[35, 12], [38, 20]].map(([x, y], k) => svgNode("path", { d: `M${x} ${y - 3}v6M${x - 2.6} ${y - 1.5}l5.2 3M${x - 2.6} ${y + 1.5}l5.2-3`, class: "wx-sparkle", "data-k": k })),
+  ],
+  hot: () => [wxSun()],
+  umbrella: () => [
+    svgNode("g", { class: "wx-sway" },
+      svgNode("path", { d: "M6 24a18 18 0 0 1 36 0c-3-2-6-2-9 0-3-2-6-2-9 0-3-2-6-2-9 0-3-2-6-2-9 0z", class: "wx-canopy" }),
+      svgNode("path", { d: "M24 24v13a4 4 0 0 1-8 0", class: "wx-handle" })),
+    ...[10, 38].map((x, k) => svgNode("path", { d: `M${x} 31l-1.5 4.5`, class: "wx-drop wx-rain", "data-k": k })),
+  ],
+  warning: () => [
+    svgNode("path", { d: "M24 5 45 42H3z", class: "wx-warn" }),
+    svgNode("path", { d: "M24 18v12M24 35.5v.5", class: "wx-warn-mark" }),
+  ],
 };
 
+// The condition text from ECCC ("Mostly Cloudy", "Chance of flurries") to an icon.
+function conditionIcon(condition, at) {
+  const text = (condition || "").toLowerCase();
+  const hour = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "numeric", hourCycle: "h23" }).format(at || new Date()));
+  const night = hour < 7 || hour >= 17;
+  if (text.includes("thunder")) return "thunderstorms";
+  if (text.includes("freezing") || text.includes("ice pellet")) return "freezing-rain";
+  if (text.includes("snow") || text.includes("flurr")) return "snow";
+  if (/rain|shower|drizzle/.test(text)) return "rain";
+  if (/fog|mist|haze|smoke/.test(text)) return "fog";
+  if (/partly|mix of sun|mainly sunny|few clouds|mainly clear/.test(text)) return night ? "cloud" : "partly";
+  if (text.includes("cloud") || text.includes("overcast")) return "cloud";
+  return night ? "moon" : "sun";
+}
+
+const TIP_ICON_KIND = { rain: "umbrella", thunderstorms: "umbrella" };
+
+function wxIcon(kind, cls = "wx") {
+  return svgNode("svg", { class: `${cls} wx-${kind}`, viewBox: "0 0 48 48", "aria-hidden": "true", focusable: "false" },
+    (WX_ICONS[kind] || WX_ICONS.warning)());
+}
+
 function tipIcon(kind) {
-  return svgNode("svg", { class: "tip-icon", viewBox: "0 0 24 24", "aria-hidden": "true" },
-    (TIP_ICONS[kind] || TIP_ICONS.warning).map((d) => svgNode("path", { d })));
+  return wxIcon(TIP_ICON_KIND[kind] || kind, "wx tip-icon");
 }
 
 function tipText(text) {
@@ -495,6 +553,7 @@ function outsideCard(today, air) {
   return el("section", { class: "outside", id: "outside", "aria-labelledby": "outside-title" },
     el("h2", { id: "outside-title", class: "with-link" }, "Outside today", el("span", { class: "small" }, weatherMapLink("Weather map"))),
     today ? el("div", { class: "outside-now" },
+      wxIcon(conditionIcon(today.condition), "wx wx-now"),
       today.temperature != null ? el("span", { class: "outside-temp" }, `${Math.round(today.temperature)}°`) : null,
       el("div", {},
         el("p", { class: "outside-condition" }, today.condition || "Toronto"),
