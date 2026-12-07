@@ -79,13 +79,49 @@ function directionSummary(data, dir) {
   );
 }
 
+// The line page's headline numbers: trains now, the schedule, the longest gap now, and
+// today's share of regular gaps and longest gap from /api/reliability.
+function lineGlance(data, rel) {
+  const live = !data.line.timetable;
+  const headways = Object.values(data.scheduled_headway_seconds || {}).filter(Boolean);
+  const longestNow = data.gaps.length ? Math.max(...data.gaps.map((g) => g.seconds)) : null;
+  const hours = rel && rel.available ? rel.hourly[data.line.id] || [] : [];
+  const compared = hours.reduce((n, h) => n + (h.today_compared || 0), 0);
+  const regular = compared ? Math.round(hours.reduce((n, h) => n + (h.today_regular_pct || 0) * (h.today_compared || 0), 0) / compared) : null;
+  const worst = rel && rel.available ? rel.longest_gaps_today.find((g) => g.route_id === data.line.id) : null;
+  const tile = (value, label, note, tone) => el("li", { class: `glance-tile${tone ? ` ${tone}` : ""}` },
+    el("span", { class: "glance-value" }, value), el("span", { class: "glance-label" }, label), note ? el("span", { class: "glance-note" }, note) : null);
+  return el("ul", { class: "glance", "aria-label": "This line at a glance" },
+    tile(String(data.trains.length), live ? "trains running now" : "trains scheduled now"),
+    headways.length ? tile(minutesText(Math.round(headways.reduce((a, b) => a + b, 0) / headways.length)), "between trains, by the schedule") : null,
+    live && longestNow ? tile(`${Math.round(longestNow / 60)} min`, "longest gap right now", null, data.gaps.some((g) => g.long) ? "warn" : null) : null,
+    regular != null ? tile(`${regular}%`, "of gaps regular today", null, regular >= 90 ? "ok" : regular >= 75 ? "warn" : "bad") : null,
+    worst ? tile(`${Math.round(worst.gap_seconds / 60)} min`, "longest gap today", `at ${worst.station_name}, towards ${worst.towards}`) : null);
+}
+
+function lineToday(data, rel) {
+  const hours = rel && rel.available ? rel.hourly[data.line.id] || [] : [];
+  if (!hours.length) return null;
+  return el("section", { class: "line-today", "aria-label": "Reliability by hour today" },
+    el("h2", { class: "with-link" }, "Today, hour by hour", el("a", { class: "small", href: "#/reliability" }, "Reliability")),
+    el("div", { class: "heat-strip" }, hourCells(hours)),
+    el("div", { class: "heat-axis", "aria-hidden": "true" }, ["5 a.m.", "9 a.m.", "1 p.m.", "5 p.m.", "9 p.m.", "1 a.m."].map((x) => el("span", {}, x))),
+    el("p", { class: "muted small" }, "Green when trains came as scheduled; amber and red when gaps ran long."));
+}
+
 async function renderLine(id) {
-  const data = await api(`/api/lines/${encodeURIComponent(id)}`);
+  const [data, rel] = await Promise.all([api(`/api/lines/${encodeURIComponent(id)}`), api("/api/reliability").catch(() => null)]);
   const [dir0, dir1] = [0, 1].map((d) => data.line.directions.find((x) => x.direction_id === d));
+  const status = el("div", { class: `card line-status ${data.status.status === "normal" && !data.status.detected ? "calm" : "trouble"}` }, statusDetails(data.status));
+  status.style.setProperty("--line-colour", data.line.color || "#777");
   return [
     titleRow(el("h1", { class: "with-badge" }, badge(data.line.id, { link: false }), data.line.name), "line", data.line.id, data.line.name),
-    el("div", { class: "card" }, statusDetails(data.status)),
+    status,
     data.line.timetable ? el("p", { class: "notice", role: "status" }, TIMETABLE_NOTE) : staleNotice(data.predictions_as_of, "Train predictions"),
+    lineGlance(data, rel),
+    el("div", { class: "grid directions" }, [dir0, dir1].filter(Boolean).map((dir) => directionSummary(data, dir))),
+    lineToday(data, rel),
+    el("h2", {}, "Where the trains are"),
     el(
       "div",
       { class: "diagram" },
@@ -98,10 +134,11 @@ async function renderLine(id) {
         el("li", {}, el("span", { class: "train at sample" }), "Train at a station"),
         el("li", {}, el("span", { class: "gap sample" }), "Gap well above the schedule"),
       ),
-      el("p", { class: "muted small" }, data.line.timetable ? "Positions follow the timetable. Train lists below give the same information as text." : "Positions are estimated from predicted arrival times. Train lists below give the same information as text."),
-      data.line.timetable ? null : el("p", { class: "small" }, el("a", { href: `#/reliability/replay/${encodeURIComponent(data.line.id)}` }, "Replay a past day on this line"), el("span", { class: "muted" }, ": every train over three hours, with the long gaps marked.")),
+      el("p", { class: "muted small" }, data.line.timetable ? "Positions follow the timetable. The train lists above give the same information as text." : "Positions are estimated from predicted arrival times. The train lists above give the same information as text."),
     ),
-    [dir0, dir1].filter(Boolean).map((dir) => directionSummary(data, dir)),
+    data.line.timetable ? null : el("nav", { class: "line-more", "aria-label": "More on this line" },
+      el("a", { class: "line-more-link", href: `#/reliability/replay/${encodeURIComponent(data.line.id)}` }, el("strong", {}, "Replay a past day"), el("span", {}, "Every train over three hours, with the long gaps marked")),
+      el("a", { class: "line-more-link", href: "#/reliability/report" }, el("strong", {}, "Long-term report"), el("span", {}, "Reliability since collection began, against TTC's delay log"))),
   ];
 }
 

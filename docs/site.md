@@ -54,6 +54,7 @@ entirely when the device asks for reduced motion.
 | `/api/weather` | The weather map: ECCC's city page summary and the radar frames available ([weather map](weather.md#weather-map)). |
 | `/api/radar/{rain or snow}/{epoch}.png` | One stored radar frame. |
 | `/api/air` | The Air Quality Health Index at Toronto stations and Downtown's forecast ([weather](weather.md#air-quality)). |
+| `/api/weather/today` | A short weather brief for the Status page: dressing, rain or snow, wind and warnings ([features](features.md#outside-today)). |
 | `/api/beaches` | Each beach's latest water quality results ([beaches](recreation.md#beaches)). |
 | `/api/patios` | CaféTO patios ([CaféTO patios](recreation.md#cafeto-patios)). |
 | `/api/recreation` | Drop-in skating and swimming today, by location ([skating and swimming](recreation.md)). |

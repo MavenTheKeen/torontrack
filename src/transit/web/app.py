@@ -45,6 +45,7 @@ from transit import (
     roads,
     uptime,
     waste,
+    weather_brief,
     weather_now,
 )
 from transit.agencies import AGENCIES
@@ -921,6 +922,23 @@ def create_app(
                     "Toronto Open Data, Open Government Licence – Toronto.",
                 }
             )
+        )
+
+    @app.get("/api/weather/today")
+    def weather_today():
+        """A short brief for the Status page: how to dress, rain or snow, wind, warnings."""
+
+        def build(conn, now):
+            row = conn.execute(
+                "SELECT summary FROM normalized.weather_citypage WHERE city = %s",
+                (weather_now.CITY,),
+            ).fetchone()
+            return {"today": weather_brief.brief(row["summary"] if row else None, now)}
+
+        return cached(
+            "weather-today",
+            build,
+            "Weather: Environment and Climate Change Canada, Open Government Licence – Canada.",
         )
 
     @app.get("/api/weather")

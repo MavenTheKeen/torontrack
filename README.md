@@ -47,8 +47,9 @@ weather, built entirely on open data and tracked continuously since October 2026
 - A day replay on the Reliability page and each subway line's page: every train on a line
   over three hours of any of the last 90 days, drawn as a time-distance chart with long
   gaps marked.
-- A Status page with current service problems, saved stations, stops and lines, and a
-  calendar feed of planned subway closures to subscribe to.
+- A Status page with current service problems, a short weather brief (what to wear, rain
+  or snow, strong wind, warnings), saved stations, stops and lines, and a calendar feed of
+  planned subway closures to subscribe to.
 - Line notifications in the browser, with no account, and a weekday morning check when
   a saved line runs worse than usual.
 

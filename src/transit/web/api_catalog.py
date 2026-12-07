@@ -42,6 +42,7 @@ ENDPOINTS: list[tuple[str, str, str, str]] = [
     ("City", "/api/food/{premises_id}", "/api/food/001Vo000013Qlg8IAC", "One premises' DineSafe inspection history."),
     ("City", "/api/food/places", "/api/food/places", "Every inspected food premises, for a map."),
     ("City", "/api/weather", "/api/weather", "Current conditions and recent hours at the downtown station."),
+    ("City", "/api/weather/today", "/api/weather/today", "A short weather brief: how to dress, rain or snow, wind and warnings."),
     ("City", "/api/air", "/api/air", "The Air Quality Health Index now and forecast."),
     ("City", "/api/beaches", "/api/beaches", "Beach water quality results."),
     ("City", "/api/patios", "/api/patios", "Licensed café and patio locations."),

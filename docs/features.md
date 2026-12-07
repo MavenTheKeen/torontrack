@@ -81,6 +81,17 @@ first and last train in each direction. Planned subway closures can be subscribe
 calendar feed (`/calendar/closures.ics`) from the Status page. The header shows how old
 each page's data is and marks it when a source is behind.
 
+The Status page is divided into sections (Outside, Lines, Alerts, Closures and Elevators)
+with a row of links that jump to each. Each subway line is a card in the line's colour:
+one row with today's hour-by-hour reliability when service is normal, and the full width
+with TTC's message and anything this site detected when it is not.
+
+Each line page opens with the line's status and five headline numbers: trains running
+now, the scheduled interval, the longest gap right now, the share of regular gaps today
+and the longest gap today with where it was. The two directions follow side by side, then
+today's reliability hour by hour, the diagram of train positions, and links to the day
+replay and the long-term report.
+
 Stations, stops and lines can be saved with the Save button on their page or map panel.
 Saved items head the status page with their next arrivals or line status. They are kept
 in the browser's local storage (key `torontrack-saved`, up to 12 items) and are never
@@ -153,10 +164,23 @@ ranges, and the forecast panel explains what each range means.
 
 ![The weather map: forecast precipitation and the air quality at a station, with the key](screenshots/map-weather.png)
 
-## Air quality
+## Outside today
 
-The Status page shows Downtown's Air Quality Health Index and the highest forecast for the
-rest of today and for tomorrow, with the other Toronto stations on request
+The Status page opens with a short weather brief (`/api/weather/today`) built from
+Environment and Climate Change Canada's city page: the temperature, the condition, what
+it feels like, today's high and tonight's low, and a few plain tips for the next 12
+hours. The tips follow fixed thresholds so the same weather always gives the same advice:
+
+- **Dressing:** from the feels-like temperature (ECCC's wind chill when the city page
+  gives none): a jacket at 12°C or below, a warm coat at 5°C, a winter coat, hat and
+  gloves at -5°C, more at -15°C and an extreme cold note at -28°C; water at 30°C and above.
+- **Rain or snow:** when an hour in the next 12 has a 30% chance or more, with the kind
+  (rain, snow, freezing rain or thunderstorms) from the forecast's wording and "likely"
+  at 60% or more.
+- **Wind:** gusts of 50 km/h or wind of 40 km/h and more; "very strong" from 70 km/h gusts.
+- **Warnings:** any warning or statement in force, linked to Environment Canada.
+
+Downtown's Air Quality Health Index follows, on the 1 to 10+ scale
 ([air quality](weather.md#air-quality)).
 
 ## City map

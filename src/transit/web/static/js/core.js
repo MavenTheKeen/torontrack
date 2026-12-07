@@ -139,15 +139,20 @@ function statusDetails(status) {
   ];
 }
 
-function statusRow(status, hours) {
-  return el(
-    "li",
-    { class: "status-row board-row" },
-    badge(status.line, { link: false }),
-    el("div", {}, el("a", { class: "name", href: `#/line/${status.line}` }, status.name), statusDetails(status),
-      hours && hours.length ? el("div", { class: "heat-strip mini", "aria-label": "Reliability by hour today" }, hourCells(hours)) : null),
-    el("span", { class: "chevron", "aria-hidden": "true" }, "›"),
-  );
+// One subway line on the Status page: a calm line is one row; a line with a problem opens
+// up to show TTC's message and anything this site detected.
+function statusLineCard(status, hours) {
+  const calm = status.status === "normal" && !status.detected;
+  const card = el("li", { class: `line-card board-row ${calm ? "calm" : "trouble"}` },
+    el("div", { class: "line-card-head" },
+      badge(status.line, { link: false }),
+      el("a", { class: "name", href: `#/line/${status.line}` }, status.name),
+      el("span", { class: "chevron", "aria-hidden": "true" }, "›")),
+    el("p", { class: "status-line" }, statusPill(status.status, status.label), calm ? null : el("span", { class: "source" }, "Reported by TTC")),
+    calm ? null : statusDetails(status).slice(1),
+    hours && hours.length ? el("div", { class: "heat-strip mini", "aria-label": "Reliability by hour today" }, hourCells(hours)) : null);
+  card.style.setProperty("--line-colour", lineColour(status.line));
+  return card;
 }
 
 // Match "bloor yonge" to "Bloor-Yonge" and "queens park" to "Queen's Park".
@@ -443,25 +448,86 @@ async function savedSection(lineData) {
   return [el("h2", {}, "Saved"), el("ul", { class: "status-list saved-list" }, rows)];
 }
 
-// Air quality on the Status page: Downtown's AQHI now and the highest forecast for the
-// rest of today and for tomorrow, in ECCC's risk categories.
+// Outside today on the Status page: the weather brief (/api/weather/today) as a few plain
+// tips, any warning in force, and Downtown's Air Quality Health Index.
 const aqhiHourFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "numeric" });
 const AQHI_CLASS = { Low: "ok", Moderate: "warn", High: "bad", "Very high": "bad" };
+const TIP_ICONS = {
+  cold: ["M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0z", "M12 11v5"],
+  hot: ["M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z", "M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"],
+  rain: ["M3 12a9 9 0 0 1 18 0z", "M12 12v6a2 2 0 0 1-4 0"],
+  thunderstorms: ["M3 12a9 9 0 0 1 18 0z", "M12 12v6a2 2 0 0 1-4 0"],
+  snow: ["M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9", "M9.5 4.5L12 6l2.5-1.5M9.5 19.5L12 18l2.5 1.5"],
+  "freezing-rain": ["M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"],
+  wind: ["M3 8h11a3 3 0 1 0-3-3", "M3 12h16a3 3 0 1 1-3 3", "M3 16h7"],
+  warning: ["M12 3l10 18H2z", "M12 10v5M12 18v.5"],
+};
 
-function airLine(air) {
-  if (!air || !air.stations.length) return null;
-  const main = air.stations[0];
-  const today = torontoDay(new Date());
-  const peak = (items) => items.reduce((a, b) => (!a || b.aqhi > a.aqhi ? b : a), null);
-  const rest = peak(air.forecast.filter((f) => torontoDay(new Date(f.at)) === today));
-  const tomorrow = peak(air.forecast.filter((f) => torontoDay(new Date(f.at)) > today));
-  const level = (x) => `${Math.round(x.aqhi)} ${x.risk.toLowerCase()}`;
-  return el("details", { class: "card air", "data-key": "home-air" },
-    el("summary", {}, "Air quality: ", el("span", { class: `tag ${AQHI_CLASS[main.risk] || ""}` }, `${Math.round(main.aqhi)} · ${main.risk} risk`),
-      el("span", { class: "muted small" }, ` ${main.name}, ${aqhiHourFmt.format(new Date(main.observed_at))}`)),
-    el("p", { class: "small" }, [rest ? `Later today up to ${level(rest)}` : null, tomorrow ? `tomorrow up to ${level(tomorrow)}` : null].filter(Boolean).join("; ") || "No forecast published."),
-    el("ul", { class: "plain small" }, air.stations.slice(1).map((s) => el("li", {}, `${s.name}: ${Math.round(s.aqhi)} (${s.risk.toLowerCase()})`))),
-    el("p", { class: "muted small" }, "Air Quality Health Index from 1 (low risk) to 10 and above (very high), Environment and Climate Change Canada."));
+function tipIcon(kind) {
+  return svgNode("svg", { class: "tip-icon", viewBox: "0 0 24 24", "aria-hidden": "true" },
+    (TIP_ICONS[kind] || TIP_ICONS.warning).map((d) => svgNode("path", { d })));
+}
+
+function tipText(text) {
+  const at = text.indexOf(": ");
+  const head = at < 0 ? text : text.slice(0, at);
+  const rest = at < 0 ? null : text.slice(at + 2);
+  return el("span", { class: "tip-text" }, el("strong", {}, head), rest ? el("span", {}, rest.charAt(0).toUpperCase() + rest.slice(1)) : null);
+}
+
+function weatherMapLink(text) {
+  const link = el("a", { href: "#/map" }, text);
+  link.addEventListener("click", () => {
+    mapState.kind = "weather";
+    try { localStorage.setItem(MAP_KIND_KEY, "weather"); } catch { /* private mode */ }
+  });
+  return link;
+}
+
+function outsideCard(today, air) {
+  const main = air && air.stations.length ? air.stations[0] : null;
+  if (!today && !main) return null;
+  const facts = today ? [
+    today.feels_like != null ? `Feels like ${today.feels_like}°` : null,
+    ...today.periods.map((p) => `${p.name} ${/night/i.test(p.name) ? "low" : "high"} ${Math.round(p.temperature)}°`),
+  ].filter(Boolean) : [];
+  const tips = today ? today.tips : [];
+  return el("section", { class: "outside", id: "outside", "aria-labelledby": "outside-title" },
+    el("h2", { id: "outside-title", class: "with-link" }, "Outside today", el("span", { class: "small" }, weatherMapLink("Weather map"))),
+    today ? el("div", { class: "outside-now" },
+      today.temperature != null ? el("span", { class: "outside-temp" }, `${Math.round(today.temperature)}°`) : null,
+      el("div", {},
+        el("p", { class: "outside-condition" }, today.condition || "Toronto"),
+        facts.length ? el("p", { class: "muted small" }, facts.join(" · ")) : null)) : null,
+    tips.length || (today && today.warnings.length)
+      ? el("ul", { class: "outside-tips" },
+          today.warnings.map((w) => el("li", { class: "tip warning" }, tipIcon("warning"),
+            el("span", { class: "tip-text" }, w.url ? el("a", { href: w.url, target: "_blank", rel: "noopener" }, el("strong", {}, w.title)) : el("strong", {}, w.title), el("span", {}, "In force, from Environment Canada")))),
+          tips.map((tip) => el("li", { class: `tip ${tip.kind}` }, tipIcon(tip.kind), tipText(tip.text))))
+      : today ? el("p", { class: "muted small" }, "Nothing to plan around: mild, dry and calm for the next 12 hours.") : null,
+    main ? el("p", { class: "outside-air" }, "Air quality ",
+      el("span", { class: `tag ${AQHI_CLASS[main.risk] || ""}` }, `${Math.round(main.aqhi)} · ${main.risk.toLowerCase()} risk`),
+      el("span", { class: "muted small" }, ` ${main.name}, ${aqhiHourFmt.format(new Date(main.observed_at))}`)) : null,
+    el("p", { class: "muted small" }, "Environment and Climate Change Canada forecast for the next 12 hours; air quality on the Air Quality Health Index, 1 to 10+."));
+}
+
+// In-page sections of the Status page, so a phone can jump past the line list.
+function statusJump(sections) {
+  // The router owns the hash, so these scroll rather than navigate.
+  const jump = (event, id) => {
+    event.preventDefault();
+    const target = document.getElementById(id);
+    if (!target) return;
+    target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    target.querySelector("h2")?.setAttribute("tabindex", "-1");
+    target.querySelector("h2")?.focus({ preventScroll: true });
+  };
+  return el("nav", { class: "status-jump", "aria-label": "Sections of this page" },
+    sections.filter(Boolean).map(([id, label, count]) => {
+      const link = el("a", { href: `#/`, "data-jump": id }, label, count ? el("span", { class: "count" }, String(count)) : null);
+      link.addEventListener("click", (event) => jump(event, id));
+      return link;
+    }));
 }
 
 // The site's running total of records, ticking at the collection rate (renderData).
@@ -474,41 +540,53 @@ function dataStrip(data) {
 }
 
 async function renderHome() {
-  const [lineData, alertData, airData, rel, dataTotals] = await Promise.all([api("/api/lines"), api("/api/alerts"), api("/api/air").catch(() => null), api("/api/reliability").catch(() => null), api("/api/data").catch(() => null)]);
+  const [lineData, alertData, airData, weatherData, rel, dataTotals] = await Promise.all([api("/api/lines"), api("/api/alerts"), api("/api/air").catch(() => null), api("/api/weather/today").catch(() => null), api("/api/reliability").catch(() => null), api("/api/data").catch(() => null)]);
   const hourly = rel && rel.available ? rel.hourly : {};
   const accessibility = alertData.accessibility;
   const saved = await savedSection(lineData);
+  const outside = outsideCard(weatherData && weatherData.today, airData && airData.air);
+  const section = (id, ...children) => el("section", { class: "status-section", id }, children);
   return [
     networkSummary(lineData, alertData),
-    dataTotals ? dataStrip(dataTotals) : null,
-    wrappedStrip(),
+    statusJump([
+      outside ? ["outside", "Outside"] : null,
+      ["lines", "Lines"],
+      ["alerts", "Alerts", alertData.active.length],
+      ["closures", "Closures", alertData.upcoming.length],
+      ["elevators", "Elevators", accessibility.length],
+    ]),
     staleNotice(alertData.alerts_as_of, "TTC alerts"),
-    airData ? airLine(airData.air) : null,
+    outside,
     saved,
-    el("h2", {}, "Lines"),
-    el("ul", { class: "status-list" }, lineData.lines.map((l) => statusRow(l.status, hourly[l.status.line]))),
-    Object.keys(hourly).length ? el("p", { class: "muted small" }, "Squares: today's service hour by hour, green when trains came as scheduled. ", el("a", { href: "#/reliability" }, "Reliability")) : null,
-    stationSearch(lineData.stations),
-    el("h2", {}, "Active alerts"),
-    activeAlerts(alertData.active, lineData.lines),
-    el("h2", { class: "with-link" }, "Planned closures and notices",
-      el("a", { class: "small", href: `webcal://${location.host}/calendar/closures.ics` }, "Add to calendar")),
-    alertData.upcoming.length
-      ? [
-          alertData.upcoming.slice(0, NOTICES_SHOWN).map(alertCard),
-          alertData.upcoming.length > NOTICES_SHOWN
-            ? el("details", { class: "more", "data-key": "more-notices" }, el("summary", {}, `Show ${alertData.upcoming.length - NOTICES_SHOWN} more`), alertData.upcoming.slice(NOTICES_SHOWN).map(alertCard))
-            : null,
-        ]
-      : el("p", { class: "muted" }, "None announced."),
-    el("h2", {}, "Elevators and escalators"),
-    accessibility.length
-      ? el(
-          "details",
-          { class: "card", "data-key": "home-accessibility" },
-          el("summary", {}, `${accessibility.length} out of service`),
-          el("ul", { class: "plain" }, accessibility.map((a) => el("li", {}, a.header))),
-        )
-      : el("p", { class: "muted" }, "No outages reported."),
+    section("lines",
+      el("h2", {}, "Subway lines"),
+      el("ul", { class: "line-cards" }, lineData.lines.map((l) => statusLineCard(l.status, hourly[l.status.line]))),
+      Object.keys(hourly).length ? el("p", { class: "muted small" }, "Squares: today's service hour by hour, green when trains came as scheduled. ", el("a", { href: "#/reliability" }, "Reliability")) : null),
+    section("find", stationSearch(lineData.stations)),
+    section("alerts",
+      el("h2", {}, "Active alerts"),
+      activeAlerts(alertData.active, lineData.lines)),
+    section("closures",
+      el("h2", { class: "with-link" }, "Planned closures and notices",
+        el("a", { class: "small", href: `webcal://${location.host}/calendar/closures.ics` }, "Add to calendar")),
+      alertData.upcoming.length
+        ? [
+            alertData.upcoming.slice(0, NOTICES_SHOWN).map(alertCard),
+            alertData.upcoming.length > NOTICES_SHOWN
+              ? el("details", { class: "more", "data-key": "more-notices" }, el("summary", {}, `Show ${alertData.upcoming.length - NOTICES_SHOWN} more`), alertData.upcoming.slice(NOTICES_SHOWN).map(alertCard))
+              : null,
+          ]
+        : el("p", { class: "muted" }, "None announced.")),
+    section("elevators",
+      el("h2", {}, "Elevators and escalators"),
+      accessibility.length
+        ? el(
+            "details",
+            { class: "card", "data-key": "home-accessibility" },
+            el("summary", {}, `${accessibility.length} out of service`),
+            el("ul", { class: "plain" }, accessibility.map((a) => el("li", {}, a.header))),
+          )
+        : el("p", { class: "muted" }, "No outages reported.")),
+    el("div", { class: "status-extras" }, dataTotals ? dataStrip(dataTotals) : null, wrappedStrip()),
   ];
 }
