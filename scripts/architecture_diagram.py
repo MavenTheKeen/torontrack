@@ -114,7 +114,7 @@ def svg() -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" '
         f'height="{H}" role="img" aria-labelledby="title desc">'
-        "<title id=\"title\">How Torontrack works</title>"
+        '<title id="title">How Torontrack works</title>'
         '<desc id="desc">Live TTC and neighbouring agency feeds are polled every 10 to 15 '
         "seconds and the other sources on a schedule; everything is stored in PostgreSQL "
         "and modelled with dbt; FastAPI, the trip planner and the map tiles are served "
