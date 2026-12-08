@@ -41,6 +41,8 @@ def dag_bag():
         "service_requests",
         "recreation",
         "weather_now",
+        "road_incidents",
+        "street_safety",
     }
     return bag
 
