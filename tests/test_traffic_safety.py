@@ -274,4 +274,4 @@ def test_speeds_are_stored_rolled_up_and_compared_with_the_usual(settings):
         # The stop after the slow segment sees it as its slowest stretch upstream.
         [route] = traffic.upstream(conn, feed.feed_version, b, [segment])
         assert route["ratio"] == 0.5 and route["level"] == "slow"
-        assert route["slowest"]["from"] == a and route["slowest"]["from_name"]
+        assert route["slowest"]["from_name"] == segment["from"]

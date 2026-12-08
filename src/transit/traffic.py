@@ -317,26 +317,14 @@ def upstream(conn, version: str, stop_id: str, segments: list[dict]) -> list[dic
                 "usual_minutes": round(usual_s / 60, 1),
                 "ratio": ratio,
                 "level": level(ratio),
+                # Segment ends are stop names (live).
                 "slowest": {
-                    "from": slowest["from"],
-                    "to": slowest["to"],
+                    "from_name": slowest["from"],
+                    "to_name": slowest["to"],
                     "ratio": slowest["ratio"],
                 },
             }
         )
-    if out:
-        ids = list({x for o in out for x in (o["slowest"]["from"], o["slowest"]["to"])})
-        names = {
-            r["stop_id"]: r["name"]
-            for r in conn.execute(
-                "SELECT stop_id, name FROM normalized.ttc_surface_stops"
-                " WHERE feed_version = %s AND stop_id = ANY(%s)",
-                (version, ids),
-            )
-        }
-        for o in out:
-            o["slowest"]["from_name"] = names.get(o["slowest"]["from"])
-            o["slowest"]["to_name"] = names.get(o["slowest"]["to"])
     return out
 
 
