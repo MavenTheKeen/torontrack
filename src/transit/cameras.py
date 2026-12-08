@@ -74,6 +74,14 @@ def listed(conn) -> list[list]:
     ]
 
 
+def image_type(body: bytes) -> str | None:
+    if body.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if body.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    return None
+
+
 class ImageCache:
     """The latest image of each camera, fetched on demand and kept for IMAGE_TTL."""
 
@@ -88,8 +96,9 @@ class ImageCache:
             if hit and self.clock() - hit[0] < IMAGE_TTL:
                 return hit[1]
         body = self.client.fetch_bytes(url, host=IMAGE_HOST, max_bytes=IMAGE_MAX_BYTES)
-        if not body.startswith(b"\xff\xd8"):
-            raise FetchError("Camera image is not a JPEG")
+        # The City names its images .jpg but serves PNG for most cameras.
+        if image_type(body) is None:
+            raise FetchError("Camera image is not a JPEG or PNG")
         with self.lock:
             if len(self.items) >= IMAGE_CACHE_SIZE:
                 oldest = min(self.items, key=lambda k: self.items[k][0])

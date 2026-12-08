@@ -275,3 +275,9 @@ def test_speeds_are_stored_rolled_up_and_compared_with_the_usual(settings):
         [route] = traffic.upstream(conn, feed.feed_version, b, [segment])
         assert route["ratio"] == 0.5 and route["level"] == "slow"
         assert route["slowest"]["from_name"] == segment["from"]
+
+
+def test_camera_images_may_be_png_despite_the_jpg_name():
+    assert cameras.image_type(bytes.fromhex("89504e470d0a1a0a") + b"rest") == "image/png"
+    assert cameras.image_type(bytes.fromhex("ffd8ff")) == "image/jpeg"
+    assert cameras.image_type(b"<html>") is None

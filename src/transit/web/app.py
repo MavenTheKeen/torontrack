@@ -985,7 +985,9 @@ def create_app(
         except FetchError as exc:
             raise HTTPException(status_code=502, detail="Camera image unavailable") from exc
         return Response(
-            body, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=60"}
+            body,
+            media_type=cameras.image_type(body),
+            headers={"Cache-Control": "public, max-age=60"},
         )
 
     @app.get("/api/collisions")
