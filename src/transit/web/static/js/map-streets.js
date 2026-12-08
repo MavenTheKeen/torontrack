@@ -30,7 +30,7 @@ function addStreetLayers(view) {
   map.addLayer({ id: "hoods-fill", type: "fill", source: "hoods", paint: {
     "fill-color": ["step", ["coalesce", ["get", "ratio"], 1], ...HOOD_COLOURS.flatMap((colour, i) => (i === 0 ? [colour] : [HOOD_STEPS[i - 1], colour]))],
     "fill-opacity": ["case", ["==", ["get", "ratio"], null], 0.08, 0.38],
-  } }, "road-casing");
+  } }, map.getLayer("road-casing") ? "road-casing" : undefined);
   map.addLayer({ id: "hoods-line", type: "line", source: "hoods", paint: { "line-color": prefersDark() ? "#8a93a8" : "#4c5775", "line-width": 0.8, "line-opacity": 0.6 } }, below);
   map.addSource("traffic", { type: "geojson", data: featureCollection([]) });
   map.addLayer({ id: "traffic-line", type: "line", source: "traffic", minzoom: 10.5, layout: { "line-cap": "round", "line-sort-key": ["get", "rank"] }, paint: {
