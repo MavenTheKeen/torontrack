@@ -622,6 +622,7 @@ async function renderHome() {
       ["closures", "Closures", alertData.upcoming.length],
       ["elevators", "Elevators", accessibility.length],
     ]),
+    el("div", { class: "status-extras" }, dataTotals ? dataStrip(dataTotals) : null, wrappedStrip()),
     staleNotice(alertData.alerts_as_of, "TTC alerts"),
     outside,
     saved,
@@ -654,6 +655,5 @@ async function renderHome() {
             el("ul", { class: "plain" }, accessibility.map((a) => el("li", {}, a.header))),
           )
         : el("p", { class: "muted" }, "No outages reported.")),
-    el("div", { class: "status-extras" }, dataTotals ? dataStrip(dataTotals) : null, wrappedStrip()),
   ];
 }

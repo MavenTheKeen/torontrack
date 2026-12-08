@@ -1238,7 +1238,7 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 :root[data-theme="dark"] .tip.hot { --tip: #f39a5c; }
 .tip a { color: inherit; }
 .outside-air { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; font-weight: 600; }
-.status-extras { margin-top: 48px; }
+.status-extras { margin-top: 18px; }
 
 /* Line page: status band, headline tiles, today strip, more links. */
 .card.line-status { border-top: 0; border-left: 6px solid var(--line-colour, var(--track)); padding: 10px 0 10px 14px; margin-top: 12px; }
