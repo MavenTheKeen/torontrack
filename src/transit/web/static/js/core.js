@@ -596,7 +596,7 @@ function airPanel(main, forecast) {
       el("p", { class: "air-head" },
         el("span", {}, "Air quality"),
         el("span", { class: "air-value" }, value > 10 ? "10+" : String(value)),
-        el("span", { class: `tag ${AQHI_CLASS[main.risk] || ""}` }, `${main.risk} risk`)),
+        el("span", { class: "air-risk" }, `${main.risk} risk`)),
       airScale(main.aqhi),
       el("p", { class: "muted small air-note" },
         [AQHI_ADVICE[main.risk], outlook, `${main.name}, ${aqhiHourFmt.format(new Date(main.observed_at))}`].filter(Boolean).join(" · "))));

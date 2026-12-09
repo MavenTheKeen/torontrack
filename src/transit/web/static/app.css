@@ -1253,6 +1253,7 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 .air-step.on { opacity: 1; }
 .air-marker { fill: var(--text); }
 .air-note { margin: 2px 0 0; }
+.air-risk { font-weight: 600; color: var(--text); }
 .wx-leaf { fill: #3fae6a; }
 .wx-vein { stroke: #e9f7ee; stroke-width: 2; fill: none; }
 .wx-breeze { stroke: var(--wx-wind); stroke-width: 2.6; fill: none; }
