@@ -87,10 +87,10 @@ weather, built entirely on open data and tracked continuously since October 2026
   coming weather tends to do to Bike Share, subway delays, beaches and potholes.
 
 ### Arrival forecasts
-- Torontrack's own subway arrival times. Each night a job learns how far TTC's countdown
-  was off for each line, platform, direction and time of day, tests the correction on a day
+- Torontrack's own subway, bus and streetcar arrival times. Each night a job learns how far TTC's countdown
+  was off for each line or route, direction and time of day (and subway platform), tests the correction on a day
   it has not seen, and promotes it only if it beats both TTC's countdown and the live
-  correction. Station pages show the corrected time with a likely range, the map moves
+  correction. Station and stop pages show the corrected time with a likely range, the map moves
   trains by it, and an Arrival forecasts page publishes each day's accuracy and every
   model tried ([features](docs/features.md#arrival-forecasts)).
 

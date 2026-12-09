@@ -13,6 +13,7 @@ pace from here.
 
 from datetime import date, datetime, timedelta
 
+from transit import forecast_surface
 from transit.ttc.matching import M_PER_DEG_LAT, M_PER_DEG_LON, locate, pattern_index
 from transit.ttc.realtime import TORONTO
 
@@ -245,7 +246,9 @@ def vehicles(matched: list[dict], now: datetime, pace: dict | None = None) -> di
     }
 
 
-def stop(conn, version: str, stop_id: str, matched: list[dict], now: datetime) -> dict | None:
+def stop(
+    conn, version: str, stop_id: str, matched: list[dict], now: datetime, model: dict | None = None
+) -> dict | None:
     info = conn.execute(
         """SELECT stop_id, stop_code, name, lat, lon FROM normalized.ttc_surface_stops
            WHERE feed_version = %s AND stop_id = %s""",
@@ -277,7 +280,7 @@ def stop(conn, version: str, stop_id: str, matched: list[dict], now: datetime) -
         },
         "routes": [dict(r) for r in routes],
         "arrivals": with_predictions(
-            estimates, predictions(conn, stop_id, now), matched, short_names, towards, now
+            estimates, predictions(conn, stop_id, now), matched, short_names, towards, now, model
         ),
     }
 
@@ -298,10 +301,12 @@ def predictions(conn, stop_id: str, now: datetime) -> list[dict]:
     ).fetchall()
 
 
-def with_predictions(estimates, predicted, matched, short_names, towards, now):
+def with_predictions(estimates, predicted, matched, short_names, towards, now, model=None):
     """The operator's predictions where it has them (TTC's, or a neighbouring agency's),
     our estimates for other vehicles. A prediction replaces the estimate for the same
-    vehicle; `source` says which each time is (prediction or estimate)."""
+    vehicle; `source` says which each time is (prediction or estimate). With a live
+    correction (transit.forecast_surface), a TTC prediction for a vehicle matched to a
+    pattern is corrected and given a likely range in `range_seconds`."""
     by_vehicle = {v["vehicle_id"]: v for v in matched}
     arrivals, seen = [], set()
     for p in predicted:
@@ -311,6 +316,22 @@ def with_predictions(estimates, predicted, matched, short_names, towards, now):
         v = by_vehicle.get(p["vehicle_id"])
         pattern = v["pattern"] if v and v["route_id"] == p["route_id"] else None
         names = towards.get(p["route_id"], set())
+        seconds = (p["predicted_arrival"] - now).total_seconds()
+        q = forecast_surface.correction(
+            model,
+            p["route_id"],
+            pattern and pattern["direction_id"],
+            p["predicted_arrival"],
+            seconds,
+            now,
+        )
+        extra = {}
+        if q:
+            extra = {
+                "ttc_seconds": max(0, round(seconds)),
+                "range_seconds": [max(0, round(seconds + q[0])), max(0, round(seconds + q[2]))],
+            }
+            seconds += q[1]
         arrivals.append(
             {
                 "vehicle_id": p["vehicle_id"],
@@ -321,8 +342,9 @@ def with_predictions(estimates, predicted, matched, short_names, towards, now):
                 if pattern
                 else (next(iter(names)) if len(names) == 1 else ""),
                 "occupancy": v["occupancy"] if v else None,
-                "seconds": max(0, round((p["predicted_arrival"] - now).total_seconds())),
+                "seconds": max(0, round(seconds)),
                 "source": "prediction",
+                **extra,
             }
         )
     arrivals += [

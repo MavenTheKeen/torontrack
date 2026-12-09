@@ -311,6 +311,80 @@ def _round(metrics: dict) -> dict:
     return {k: round(v, 4) if isinstance(v, float) else v for k, v in metrics.items()}
 
 
+def store_scores(conn, kind, day, scores, live_model_id) -> None:
+    """A day's record: TTC's countdown and what the site showed (the live model, if any),
+    by route and lead, replacing any earlier record of that day."""
+    conn.execute(
+        "DELETE FROM forecast.daily_scores WHERE service_date = %s AND kind = %s", (day, kind)
+    )
+    live = live_model_id is not None
+    for (route_id, lead), s in scores.items():
+        conn.execute(
+            """INSERT INTO forecast.daily_scores (service_date, kind, route_id, lead,
+                 model_id, samples, ttc_mae, ttc_within_minute, mae, within_minute,
+                 coverage, width)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (
+                day,
+                kind,
+                route_id,
+                lead,
+                live_model_id,
+                s["samples"],
+                s["ttc_mae"],
+                s["ttc_within_minute"],
+                s["mae"] if live else None,
+                s["within_minute"] if live else None,
+                s["coverage"] if live else None,
+                s["width"] if live else None,
+            ),
+        )
+
+
+def store_model(
+    conn, kind, method, dates, samples, params, overall, live_overall, scores, promote, reason,
+    live_row,
+) -> int:  # fmt: skip
+    """Record a candidate with its test scores; if promoted, retire the live model."""
+    first, last, test_day = dates
+    model_id = conn.execute(
+        """INSERT INTO forecast.models (kind, method, train_from, train_to, test_date,
+             samples, params, metrics, status, reason, promoted_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN now() END)
+           RETURNING model_id""",
+        (
+            kind,
+            method,
+            first,
+            last,
+            test_day,
+            samples,
+            Jsonb(params),
+            Jsonb(
+                {
+                    "candidate": _round(overall),
+                    "live": _round(live_overall) if live_overall else None,
+                    "by_line": {
+                        route: _round(s)
+                        for (route, lead), s in scores.items()
+                        if route != "all" and lead == 2
+                    },
+                }
+            ),
+            "live" if promote else "rejected",
+            reason,
+            promote,
+        ),
+    ).fetchone()["model_id"]
+    if promote and live_row:
+        conn.execute(
+            """UPDATE forecast.models SET status = 'retired', retired_at = now()
+               WHERE model_id = %s""",
+            (live_row["model_id"],),
+        )
+    return model_id
+
+
 def train(database_url: str, today: date | None = None) -> dict:
     """Score yesterday, train a candidate, test it on yesterday, and promote it if it wins."""
     today = today or datetime.now(TORONTO).date()
@@ -347,68 +421,21 @@ def train(database_url: str, today: date | None = None) -> dict:
             else "did not beat the live correction on the test day"
         )
         with conn.transaction():
-            # Yesterday's record: TTC's countdown and what the site showed (the live model).
-            conn.execute(
-                "DELETE FROM forecast.daily_scores WHERE service_date = %s AND kind = %s",
-                (test_day, KIND),
+            store_scores(conn, KIND, test_day, live_scores, live_row and live_row["model_id"])
+            model_id = store_model(
+                conn,
+                KIND,
+                METHOD,
+                (first, last, test_day),
+                total,
+                {"shrink": SHRINK, "max_shift": MAX_SHIFT, "leads": list(LEADS)},
+                overall,
+                live_overall if live else None,
+                scores,
+                promote,
+                reason,
+                live_row,
             )
-            for (route_id, lead), s in live_scores.items():
-                conn.execute(
-                    """INSERT INTO forecast.daily_scores (service_date, kind, route_id, lead,
-                         model_id, samples, ttc_mae, ttc_within_minute, mae, within_minute,
-                         coverage, width)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (
-                        test_day,
-                        KIND,
-                        route_id,
-                        lead,
-                        live_row and live_row["model_id"],
-                        s["samples"],
-                        s["ttc_mae"],
-                        s["ttc_within_minute"],
-                        s["mae"] if live else None,
-                        s["within_minute"] if live else None,
-                        s["coverage"] if live else None,
-                        s["width"] if live else None,
-                    ),
-                )
-            model_id = conn.execute(
-                """INSERT INTO forecast.models (kind, method, train_from, train_to, test_date,
-                     samples, params, metrics, status, reason, promoted_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                           CASE WHEN %s THEN now() END)
-                   RETURNING model_id""",
-                (
-                    KIND,
-                    METHOD,
-                    first,
-                    last,
-                    test_day,
-                    total,
-                    Jsonb({"shrink": SHRINK, "max_shift": MAX_SHIFT, "leads": list(LEADS)}),
-                    Jsonb(
-                        {
-                            "candidate": _round(overall),
-                            "live": _round(live_overall) if live else None,
-                            "by_line": {
-                                route: _round(s)
-                                for (route, lead), s in scores.items()
-                                if route != "all" and lead == 2
-                            },
-                        }
-                    ),
-                    "live" if promote else "rejected",
-                    reason,
-                    promote,
-                ),
-            ).fetchone()["model_id"]
-            if promote and live_row:
-                conn.execute(
-                    """UPDATE forecast.models SET status = 'retired', retired_at = now()
-                       WHERE model_id = %s""",
-                    (live_row["model_id"],),
-                )
             with conn.cursor() as cur:
                 with cur.copy(
                     """COPY forecast.subway_corrections (model_id, route_id, direction_id,
@@ -438,13 +465,13 @@ def train(database_url: str, today: date | None = None) -> dict:
     return result
 
 
-def summary(conn, days: int = 60) -> dict:
-    """The live model, recent models and the daily record, for /api/forecast."""
+def summary(conn, kind: str = KIND, method: str = METHOD, days: int = 60) -> dict:
+    """The live model, recent models and the daily record of one kind, for /api/forecast."""
     models = conn.execute(
         """SELECT model_id, method, trained_at, train_from, train_to, test_date, samples,
                   metrics, status, reason, promoted_at, retired_at
            FROM forecast.models WHERE kind = %s ORDER BY model_id DESC LIMIT 30""",
-        (KIND,),
+        (kind,),
     ).fetchall()
     scores = conn.execute(
         """SELECT service_date, route_id, lead, samples, ttc_mae, ttc_within_minute, mae,
@@ -452,11 +479,11 @@ def summary(conn, days: int = 60) -> dict:
            FROM forecast.daily_scores
            WHERE kind = %s AND service_date >= current_date - %s
            ORDER BY service_date, route_id, lead""",
-        (KIND, days),
+        (kind, days),
     ).fetchall()
     return {
-        "kind": KIND,
-        "method": METHOD,
+        "kind": kind,
+        "method": method,
         "live": next((m for m in models if m["status"] == "live"), None),
         "models": models,
         "daily": scores,

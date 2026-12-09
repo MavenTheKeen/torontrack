@@ -579,7 +579,7 @@ function stopArrivals(data) {
             "li",
             { class: "arrival-row" },
             el("span", { class: "with-badge" }, el("span", { class: `route-pill ${a.mode || "bus"}` }, a.short_name), el("span", {}, a.towards)),
-            arrivalMins(a.seconds < 60 ? 0 : Math.round(a.seconds / 60), a.source === "estimate" ? el("span", { class: "muted small" }, " est.") : null),
+            arrivalMins(a.seconds < 60 ? 0 : Math.round(a.seconds / 60), a.source === "estimate" ? el("span", { class: "muted small" }, " est.") : a.range_seconds ? el("span", { class: "muted small" }, likelyRange({ range_minutes: a.range_seconds.map((s) => Math.round(s / 60)) })) : null),
           ),
         ),
       )

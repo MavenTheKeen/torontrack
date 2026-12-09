@@ -253,6 +253,17 @@ countdown as published (`transit.forecast`, migration 0042, page `#/forecast`).
    own, including the light rail lines, keep TTC's or the timetable's times.
 5. **Cost.** Training reads about 3 million countdowns in a few seconds of database time;
    the web process does a dictionary lookup per arrival.
+6. **Buses and streetcars** (`transit.forecast_surface`, migration 0043). After each
+   surface trip update the collector keeps the prediction for each vehicle and stop when it
+   was first 10, 5 and 2 minutes away (`normalized.ttc_surface_countdowns`, kept three
+   days). The same nightly job pairs the previous service day's countdowns (03:00 to 03:00)
+   with the stop passages measured from vehicle positions, the same vehicle at the same stop
+   nearest in time, and keeps only a histogram of the errors in 15-second steps per route,
+   direction, time of day and lead (`forecast.surface_error_days`). Training sums 28 days of
+   histograms and follows the subway method without the stop level; percentiles from bins
+   are within half a bin of exact. Stop pages show the corrected time and likely range for
+   TTC predictions of vehicles matched to a pattern; Torontrack's own estimates and
+   neighbouring agencies' predictions are unchanged.
 
 ## Findings
 

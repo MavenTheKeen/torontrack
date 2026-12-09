@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from psycopg.types.json import Jsonb
 
-from transit import locks
+from transit import forecast_surface, locks
 from transit.bikeshare.parsing import FeedValidationError
 from transit.ttc import realtime
 from transit.ttc.sources import LIGHT_RAIL_LINES
@@ -28,6 +28,8 @@ PASSED_RECENT = timedelta(minutes=10)
 # DROPOUT_SHARE of the trains seen in the last DROPOUT_WINDOW is skipped; if the feed
 # really stays empty, nothing was seen within the window and it is accepted after that.
 DROPOUT_SHARE = 0.5
+# Days of surface countdowns kept (transit.forecast_surface summarises them nightly).
+COUNTDOWN_DAYS = 3
 DROPOUT_WINDOW = timedelta(minutes=2)
 DROPOUT_MIN_TRAINS = 10
 DROPOUT_MIN_VEHICLES = 100
@@ -433,6 +435,7 @@ def _normalize_surface_trips(conn, raw, snapshot):
         ):
             for row in rows:
                 copy.write_row(row)
+        forecast_surface.record(conn, raw["feed_timestamp"])
     return len(rows), issues
 
 
@@ -577,12 +580,18 @@ def apply_retention(
             "DELETE FROM normalized.ttc_surface_trips_seen WHERE service_date < %s",
             ((now - timedelta(days=event_days)).date(),),
         ).rowcount
+        # Summarised into forecast.surface_error_days each night; kept a few days for reruns.
+        countdowns = conn.execute(
+            "DELETE FROM normalized.ttc_surface_countdowns WHERE said < %s",
+            (now - timedelta(days=COUNTDOWN_DAYS),),
+        ).rowcount
     return {
         "raw_snapshots": raw,
         "train_stop_events": events,
         "poll_runs": polls,
         "surface_passages": surface,
         "surface_trips_seen": trips_seen,
+        "surface_countdowns": countdowns,
     }
 
 

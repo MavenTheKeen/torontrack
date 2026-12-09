@@ -41,6 +41,7 @@ from transit import (
     food_licences,
     food_notable,
     forecast,
+    forecast_surface,
     neighbourhood,
     ontario511,
     patios,
@@ -687,11 +688,25 @@ def create_app(
             conn.rollback()
             return None
 
+    def surface_model(conn):
+        """The live bus and streetcar arrival correction, read once an hour."""
+        try:
+            return slow.get("forecast-surface", lambda: forecast_surface.load_live(conn))
+        except psycopg.errors.UndefinedTable:  # Before migration 0043.
+            conn.rollback()
+            return None
+
     @app.get("/api/forecast")
     def forecast_record():
-        """Torontrack's subway arrival correction: the live model, the models tried, and
-        each day's accuracy against TTC's countdown."""
-        return cached("forecast", lambda conn, now: forecast.summary(conn))
+        """Torontrack's arrival corrections, subway and surface: the live model, the models
+        tried, and each day's accuracy against TTC's countdown."""
+        return cached(
+            "forecast",
+            lambda conn, now: {
+                "subway": forecast.summary(conn),
+                "surface": forecast.summary(conn, forecast_surface.KIND, forecast_surface.METHOD),
+            },
+        )
 
     @app.get("/api/trains")
     def trains():
@@ -827,7 +842,9 @@ def create_app(
                 data = agencies.stop(conn, stop_id, matched(conn, now), now)
             else:
                 version = queries.feed_version(conn)
-                data = surface.stop(conn, version, stop_id, matched(conn, now), now)
+                data = surface.stop(
+                    conn, version, stop_id, matched(conn, now), now, surface_model(conn)
+                )
             if data is None:
                 raise queries.NotFound(f"Unknown stop {stop_id}")
             return data

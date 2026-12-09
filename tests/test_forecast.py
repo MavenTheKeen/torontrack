@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from transit import forecast
+from transit import forecast, forecast_surface
 from transit.db import connect
 
 NOW = datetime(2026, 12, 8, 17, 0, tzinfo=UTC)  # 12:00 in Toronto: midday on a Tuesday.
@@ -154,3 +154,96 @@ def test_training_promotes_only_a_model_that_beats_the_countdown_on_an_unseen_da
         record = forecast.summary(conn)
         assert record["live"]["model_id"] == first["model_id"]
         assert len(record["models"]) == 2
+
+
+# Buses and streetcars (transit.forecast_surface).
+
+
+def histogram(*errors):
+    counts = [0] * forecast_surface.BINS
+    for e in errors:
+        counts[int((e - forecast_surface.LOW) // forecast_surface.BIN)] += 1
+    return counts
+
+
+def test_histogram_percentiles_are_within_a_bin_of_the_exact_ones():
+    counts = histogram(*range(0, 200, 2))  # 100 errors evenly from 0 to 198 s.
+    q10, q50, q90 = forecast_surface.quantiles(counts)
+    assert abs(q10 - 20) <= 15 and abs(q50 - 100) <= 15 and abs(q90 - 180) <= 15
+
+
+def test_the_surface_model_shrinks_routes_and_is_scored_from_histograms():
+    rows = [
+        {"route_id": "504", "direction_id": 0, "day_type": "weekday", "band": "midday",
+         "lead": 2, "counts": histogram(*([120] * 400))},
+        {"route_id": "29", "direction_id": 1, "day_type": "weekday", "band": "midday",
+         "lead": 2, "counts": histogram(*([0] * 10))},
+    ]  # fmt: skip
+    model, total = forecast_surface.fit(rows)
+    assert total == 410
+    busy = forecast.lookup(model, "504", 0, None, "weekday", "midday", 2)
+    quiet = forecast.lookup(model, "29", 1, None, "weekday", "midday", 2)
+    assert busy[1] == pytest.approx(127.5, abs=10)
+    # Ten arrivals on time, pulled toward the all-routes figure of about two minutes.
+    assert 60 < quiet[1] < 127.5
+    scores = forecast_surface.evaluate(model, rows[:1])
+    assert scores[("all", 0)]["ttc_mae"] == pytest.approx(127.5)
+    assert scores[("all", 0)]["mae"] < 10
+    assert forecast_surface.correction(model, "504", None, NOW, 120, NOW) is None
+
+
+def test_surface_countdowns_are_recorded_once_and_paired_with_passages(settings):
+    day = date(2026, 12, 7)
+    start = datetime(2026, 12, 7, 15, 0, tzinfo=UTC)  # 10:00 in Toronto.
+    with connect(settings.database_url) as conn:
+        # One visit every 35 minutes, as a bus on a round trip; all in the midday band.
+        for minute in range(0, 280, 35):
+            at = start + timedelta(minutes=minute)
+            conn.execute("DELETE FROM normalized.ttc_surface_predictions")
+            # Vehicle 9000 is due at stop s1 in 2 minutes; it actually passes 90 s later.
+            conn.execute(
+                """INSERT INTO normalized.ttc_surface_predictions
+                     (stop_id, trip_id, route_id, vehicle_id, predicted_arrival, snapshot_id)
+                   VALUES ('s1', 't', '504', '9000', %s, 1)""",
+                (at + timedelta(seconds=110),),
+            )
+            forecast_surface.record(conn, at)
+            forecast_surface.record(conn, at + timedelta(seconds=30))  # The next poll.
+            conn.execute(
+                """INSERT INTO normalized.ttc_surface_passages (passed_at, route_id,
+                     direction_id, stop_id, vehicle_id, pattern_id, report_gap_seconds)
+                   VALUES (%s, '504', 0, 's1', '9000', 1, 20)""",
+                (at + timedelta(seconds=200),),
+            )
+        assert (
+            conn.execute("SELECT count(*) AS n FROM normalized.ttc_surface_countdowns").fetchone()[
+                "n"
+            ]
+            == 8
+        )
+        assert forecast_surface.summarize_day(conn, day) == 8
+        row = conn.execute("SELECT * FROM forecast.surface_error_days").fetchone()
+        assert row["samples"] == 8 and row["band"] == "midday"
+        q = forecast_surface.quantiles(row["counts"])
+        assert q[1] == pytest.approx(90, abs=15)
+
+
+def test_a_surface_candidate_is_stored_and_promoted_when_it_wins(settings):
+    rows = [
+        {"route_id": "504", "direction_id": 0, "day_type": "weekday", "band": "midday",
+         "lead": 2, "counts": histogram(*([120] * 400))},
+    ]  # fmt: skip
+    model, total = forecast_surface.fit(rows)
+    test_day = date(2026, 12, 7)
+    with connect(settings.database_url) as conn:
+        result = forecast_surface._decide(
+            conn, test_day, date(2026, 11, 9), date(2026, 12, 6), model, total, None, None, rows
+        )
+        assert result["status"] == "promoted" and result["candidate_mae"] < result["ttc_mae"]
+        live = forecast_surface.load_live(conn)
+        assert forecast.lookup(live, "504", 0, None, "weekday", "midday", 2)[1] == pytest.approx(
+            127.5, abs=10
+        )
+        record = forecast.summary(conn, forecast_surface.KIND, forecast_surface.METHOD)
+        assert record["live"]["model_id"] == result["model_id"]
+        assert any(d["route_id"] == "504" for d in record["daily"])
