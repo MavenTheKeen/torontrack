@@ -453,6 +453,7 @@ function svgNode(name, attrs = {}, ...children) {
 }
 
 function niceMax(value) {
+  if (!(value > 0)) return 1; // All zero (or nothing yet): a scale of 0 would divide by zero.
   const step = 10 ** Math.floor(Math.log10(value || 1));
   return Math.ceil(value / step) * step;
 }
