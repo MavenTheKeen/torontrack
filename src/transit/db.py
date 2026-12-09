@@ -15,7 +15,7 @@ BASELINES = (
     ("0000_baseline_ttc", "transit.ttc"),
 )
 # Everything the public site reads. raw holds source payloads it never needs.
-READONLY_SCHEMAS = ("normalized", "staging", "analytics", "ops")
+READONLY_SCHEMAS = ("normalized", "staging", "analytics", "ops", "forecast")
 
 
 def connect(database_url):

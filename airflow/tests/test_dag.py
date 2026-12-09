@@ -43,6 +43,7 @@ def dag_bag():
         "weather_now",
         "road_incidents",
         "street_safety",
+        "forecast",
     }
     return bag
 

@@ -50,6 +50,7 @@ entirely when the device asks for reduced motion.
 | `/api/food/places` | The food map: places to eat from OpenStreetMap as `[lon, lat, name, kind code, premises ID, result code, clean record]`, and the inspected premises matched to none; see [food inspections](food.md#on-the-site). |
 | `/api/food/search?q=` | Food premises whose name contains every word of `q`, with the latest result; `near=lat,lon` puts the nearest first. |
 | `/api/food/{premises ID}` | One premises with its latest 10 inspections, newest first, and the infractions of each. |
+| `/api/forecast` | The Arrival forecasts page: the live subway arrival correction, every model tried with its test scores, and each day's accuracy against TTC's countdown ([features](features.md#arrival-forecasts)). |
 | `/api/findings` | The Findings page: sources compared, each with headline, chart data, method and period ([findings](findings.md)). |
 | `/api/weather` | The weather map: ECCC's city page summary and the radar frames available ([weather map](weather.md#weather-map)). |
 | `/api/radar/{rain or snow}/{epoch}.png` | One stored radar frame. |

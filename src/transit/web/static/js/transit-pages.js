@@ -155,9 +155,10 @@ function arrivalsCard(d) {
       ? el(
           "ul",
           { class: "arrivals" },
-          d.arrivals.map((a, i) => el("li", {}, arrivalMins(a.minutes, null, `${d.line}-${d.platform}-${i}`), el("span", { class: "muted" }, timeFmt.format(new Date(a.arrival)), a.scheduled ? " scheduled" : ""))),
+          d.arrivals.map((a, i) => el("li", {}, arrivalMins(a.minutes, null, `${d.line}-${d.platform}-${i}`), el("span", { class: "muted" }, timeFmt.format(new Date(a.arrival)), a.scheduled ? " scheduled" : "", likelyRange(a)))),
         )
       : el("p", { class: "muted" }, scheduledLine(d.line) ? "No scheduled trains right now." : "No predictions right now."),
+    d.arrivals.some((a) => a.range_minutes) ? el("p", { class: "muted small" }, "Times corrected by Torontrack's arrival forecast. ", el("a", { href: "#/forecast" }, "How accurate it is")) : null,
     scheduledLine(d.line) ? el("p", { class: "muted small" }, "Timetable times: TTC publishes no live data for this line.") : null,
   );
 }
@@ -526,6 +527,14 @@ async function renderReliability() {
 // is the average extra wait, beyond what the schedule promises, for a rider who turns up
 // at a random moment; see transit/web/report.py.
 const DAY_TYPE_LABELS = { weekday: "Weekday", saturday: "Saturday", sunday: "Sunday", holiday: "Holiday" };
+// The range a forecast arrival is likely to fall in (transit.forecast), when it is wider
+// than the minute shown.
+function likelyRange(a) {
+  if (!a.range_minutes) return null;
+  const [low, high] = a.range_minutes;
+  return high > low ? ` · likely ${low} to ${high} min` : null;
+}
+
 const shortDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 const EARLY_DAYS = 14; // Below this many days, the page says results are preliminary.
 

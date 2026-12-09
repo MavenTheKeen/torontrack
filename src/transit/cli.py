@@ -20,6 +20,7 @@ from transit import (
     food_inspections,
     food_licences,
     food_notable,
+    forecast,
     maptiles,
     neighbourhood,
     ontario511,
@@ -118,6 +119,10 @@ def main():
     )
     commands.add_parser("safety-refresh", help="Load neighbourhood crime rates")
     commands.add_parser("intersections-refresh", help="Load the City's street intersections")
+    commands.add_parser(
+        "forecast-train",
+        help="Score yesterday's subway arrival times and train the next correction",
+    )
     commands.add_parser("fire-refresh", help="Load Toronto Fire Services active incidents")
     commands.add_parser("ontario511-refresh", help="Load Ontario 511 road events")
     commands.add_parser(
@@ -299,6 +304,8 @@ def main():
                     client.close()
                 if result["status"] == "failed":
                     raise FetchError(f"Neighbourhood crime rates refresh failed: {result['error']}")
+            elif args.command == "forecast-train":
+                result = forecast.train(settings.database_url)
             elif args.command == "intersections-refresh":
                 client = FeedClient()
                 try:

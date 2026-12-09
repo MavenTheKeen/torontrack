@@ -40,6 +40,7 @@ from transit import (
     food_inspections,
     food_licences,
     food_notable,
+    forecast,
     neighbourhood,
     ontario511,
     patios,
@@ -568,7 +569,12 @@ def create_app(
             if meta is None:
                 raise queries.NotFound(f"Unknown line {route_id}")
             stations = queries.line_stations(conn, static["version"], route_id)
-            predictions = queries.line_predictions(conn, static["version"], route_id, now)
+            predictions = forecast.adjust(
+                arrival_model(conn),
+                queries.line_predictions(conn, static["version"], route_id, now),
+                now,
+                queries.service_date(now),
+            )
             trains = queries.train_positions(
                 predictions, route_id, stations, static["segments"], now
             )
@@ -595,7 +601,7 @@ def create_app(
 
         def build(conn, now):
             static, state, alerts, statuses = overview(conn, now)
-            data = queries.station(conn, static["version"], key, now)
+            data = queries.station(conn, static["version"], key, now, arrival_model(conn))
             stops = set(data.pop("stop_ids"))
             day = queries.service_date(now)
             span = slow.get(
@@ -673,6 +679,20 @@ def create_app(
 
         return cached("map", build)
 
+    def arrival_model(conn):
+        """The live subway arrival correction (transit.forecast), read once an hour."""
+        try:
+            return slow.get("forecast", lambda: forecast.load_live(conn))
+        except psycopg.errors.UndefinedTable:  # Before migration 0042.
+            conn.rollback()
+            return None
+
+    @app.get("/api/forecast")
+    def forecast_record():
+        """Torontrack's subway arrival correction: the live model, the models tried, and
+        each day's accuracy against TTC's countdown."""
+        return cached("forecast", lambda conn, now: forecast.summary(conn))
+
     @app.get("/api/trains")
     def trains():
         """Estimated positions of every train, for the map: a position is a fractional
@@ -680,10 +700,16 @@ def create_app(
 
         def build(conn, now):
             static, state = schedule(conn), queries.feed_state(conn)
+            model, day = arrival_model(conn), queries.service_date(now)
             lines = []
             for meta in static["lines"]:
                 stations = queries.line_stations(conn, static["version"], meta["id"])
-                predictions = queries.line_predictions(conn, static["version"], meta["id"], now)
+                predictions = forecast.adjust(
+                    model,
+                    queries.line_predictions(conn, static["version"], meta["id"], now),
+                    now,
+                    day,
+                )
                 positions = queries.train_positions(
                     predictions, meta["id"], stations, static["segments"], now
                 )
@@ -1492,7 +1518,7 @@ def create_app(
     # Pages the site has; anything else is not counted.
     counted_pages = {
         "status", "map", "line", "station", "stop", "reliability", "findings", "events",
-        "pipeline", "data", "wrapped", "explore", "developers", "replay",
+        "pipeline", "data", "wrapped", "explore", "developers", "replay", "forecast",
     }  # fmt: skip
 
     @app.post("/api/view", status_code=204)

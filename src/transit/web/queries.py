@@ -6,6 +6,7 @@ import math
 import re
 from datetime import datetime, timedelta
 
+from transit import forecast
 from transit.config import FUTURE_TOLERANCE_SECONDS, STALE_SECONDS
 from transit.ttc.realtime import TORONTO, service_date
 from transit.ttc.sources import LIGHT_RAIL_LINES
@@ -245,7 +246,7 @@ def line_predictions(conn, version: str, route_id: str, now: datetime) -> list[d
     if route_id in LIGHT_RAIL_LINES:
         return scheduled_predictions(conn, version, route_id, now)
     return conn.execute(
-        """SELECT train_id, direction_id, stop_order, predicted_arrival
+        """SELECT train_id, route_id, direction_id, stop_id, stop_order, predicted_arrival
            FROM normalized.ttc_current_predictions
            WHERE route_id = %s AND predicted_arrival >= %s
            ORDER BY train_id, stop_order""",
@@ -551,7 +552,7 @@ def line_statuses(
     return statuses
 
 
-def station(conn, version: str, key: str, now: datetime) -> dict:
+def station(conn, version: str, key: str, now: datetime, model: dict | None = None) -> dict:
     platforms = conn.execute(
         """SELECT s.stop_id, s.station_name, s.platform, s.lat, s.lon, s.wheelchair_boarding,
                   ls.route_id, ls.direction_id, ls.towards
@@ -573,19 +574,37 @@ def station(conn, version: str, key: str, now: datetime) -> dict:
            WHERE n <= 3 ORDER BY predicted_arrival""",
         (stop_ids, now - timedelta(seconds=AT_STATION_SECONDS)),
     ).fetchall()
+    # Torontrack's corrected arrival and likely range (transit.forecast), where a live
+    # correction covers the line; TTC's own time is kept alongside.
+    line_of = {p["stop_id"]: (p["route_id"], p["direction_id"]) for p in platforms}
+    predictions = forecast.adjust(
+        model,
+        [
+            {**p, "route_id": line_of[p["stop_id"]][0], "direction_id": line_of[p["stop_id"]][1]}
+            for p in predictions
+        ],
+        now,
+        service_date(now),
+    )
     timetabled = [p["stop_id"] for p in platforms if p["route_id"] in LIGHT_RAIL_LINES]
     if timetabled:
         predictions += scheduled_arrivals(conn, version, timetabled, now)
+
+    def minutes(at):
+        return max(0, math.floor((at - now).total_seconds() / 60))
+
     by_stop = {}
-    for p in predictions:
-        by_stop.setdefault(p["stop_id"], []).append(
-            {
-                "train_id": p["train_id"],
-                "arrival": p["predicted_arrival"],
-                "minutes": max(0, math.floor((p["predicted_arrival"] - now).total_seconds() / 60)),
-                "scheduled": p["stop_id"] in timetabled,
-            }
-        )
+    for p in sorted(predictions, key=lambda p: p["predicted_arrival"]):
+        arrival = {
+            "train_id": p["train_id"],
+            "arrival": p["predicted_arrival"],
+            "minutes": minutes(p["predicted_arrival"]),
+            "scheduled": p["stop_id"] in timetabled,
+        }
+        if "ttc_arrival" in p:
+            arrival["ttc_minutes"] = minutes(p["ttc_arrival"])
+            arrival["range_minutes"] = [minutes(p["earliest"]), minutes(p["latest"])]
+        by_stop.setdefault(p["stop_id"], []).append(arrival)
     lat = sum(p["lat"] for p in platforms) / len(platforms)
     lon = sum(p["lon"] for p in platforms) / len(platforms)
     return {

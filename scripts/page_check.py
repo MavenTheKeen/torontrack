@@ -23,6 +23,7 @@ PAGES = {
     "line": "#/line/1",
     "reliability": "#/reliability",
     "findings": "#/findings",
+    "forecast": "#/forecast",
     "data": "#/data",
     "wrapped": "#/wrapped",
     "explore": "#/explore",

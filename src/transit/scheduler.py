@@ -89,6 +89,8 @@ JOBS = (
         ),
         timeout_min=25,
     ),
+    # 03:30 Toronto time (EST): after the service day ends, away from the planner rebuild.
+    Job("forecast", "30 8 * * *", (("forecast-train",),), timeout_min=20),
 )
 
 

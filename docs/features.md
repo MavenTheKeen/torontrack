@@ -228,6 +228,32 @@ chips under the map switcher.
 - **Neighbourhoods.** The 158 neighbourhoods shaded by a chosen offence's rate per 100,000
   residents in the latest year against the city rate.
 
+## Arrival forecasts
+
+Station pages and the map use Torontrack's own subway arrival times rather than TTC's
+countdown as published (`transit.forecast`, migration 0042, page `#/forecast`).
+
+1. **What is learned.** The collector keeps what the countdown said 10, 5 and 2 minutes
+   before each arrival. For every group of arrivals (line, direction, platform, weekday or
+   weekend, time of day, lead) the model stores the 10th, 50th and 90th percentile of the
+   error over the last 28 service days.
+2. **Small groups.** A group's percentiles are shrunk toward the larger group above it
+   (platform, then line and time of day, then line, then all lines) with weight
+   n / (n + 50), so a platform with few arrivals follows its line.
+3. **Nightly cycle.** The scheduler's `forecast` job (`transit forecast-train`, 03:30
+   Toronto time) first scores the previous day: TTC's countdown and the live correction,
+   neither of which saw that day (`forecast.daily_scores`). It then trains a candidate on
+   the 28 days before, tests it on the previous day, and promotes it only if its average
+   error is below TTC's and no worse than the live correction's. Every candidate is kept in
+   `forecast.models` with its scores and the reason it was or was not promoted.
+4. **Serving.** The web process reads the live correction once an hour. The median shifts
+   each predicted arrival and the outer percentiles give the likely range; the shift fades
+   to nothing as the train reaches the platform, is capped at five minutes, and never makes
+   a train's later stops come before its earlier ones. Lines with no correction of their
+   own, including the light rail lines, keep TTC's or the timetable's times.
+5. **Cost.** Training reads about 3 million countdowns in a few seconds of database time;
+   the web process does a dictionary lookup per arrival.
+
 ## Findings
 
 A Findings page compares the sources side by side: rain and Bike Share use, rain and

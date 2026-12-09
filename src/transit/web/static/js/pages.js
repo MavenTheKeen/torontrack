@@ -580,6 +580,89 @@ async function renderFindings() {
   ];
 }
 
+// Torontrack's own subway arrival times (transit.forecast): how they did each day against
+// TTC's countdown, and every model tried, promoted or not.
+function missText(seconds) {
+  if (seconds == null) return "–";
+  return seconds < 90 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`;
+}
+
+const FORECAST_STATUS = { live: "Live", retired: "Replaced", rejected: "Not promoted" };
+
+async function renderForecast() {
+  const data = await api("/api/forecast");
+  const dayText = (d) => shortDayFmt.format(new Date(`${String(d).slice(0, 10)}T00:00:00Z`));
+  const head = [
+    el("h1", {}, "Arrival forecasts"),
+    el("p", {}, "Station pages and the map use Torontrack's own subway arrival times. Every night the site takes each of the previous day's arrivals, compares it with what TTC's countdown said 10, 5 and 2 minutes before, and learns how far off the countdown usually is for each line, platform, direction and time of day. The result is tested on a day it has not seen, and it goes live only if it beats both TTC's countdown and the correction already live."),
+  ];
+  if (!data.models.length) {
+    return [...head, el("p", { class: "muted" }, "The first correction is trained overnight once three days of arrivals have been collected.")];
+  }
+  const totals = data.daily.filter((d) => d.route_id === "all" && d.lead === 0);
+  const scored = totals.filter((d) => d.mae != null);
+  const last = scored[scored.length - 1];
+  const test = data.live && data.live.metrics.candidate;
+  const shown = last
+    ? { ttc: last.ttc_mae, ours: last.mae, coverage: last.coverage, note: `Average over ${numberFmt.format(last.samples)} countdowns on ${dayText(last.service_date)}, scored the next night.` }
+    : test
+      ? { ttc: test.ttc_mae, ours: test.mae, coverage: test.coverage, note: `On ${dayText(data.live.test_date)}, the day the live correction was tested on.` }
+      : null;
+  const parts = [...head];
+  if (shown) {
+    parts.push(el("section", { class: "card" },
+      el("h2", {}, "How far off, on average"),
+      el("div", { class: "stat-row" },
+        el("div", { class: "stat" }, el("b", {}, missText(shown.ttc)), el("span", {}, "TTC countdown")),
+        el("div", { class: "stat" }, el("b", {}, missText(shown.ours)), el("span", {}, "Torontrack")),
+        el("div", { class: "stat" }, el("b", {}, shown.coverage == null ? "–" : `${Math.round(100 * shown.coverage)}%`), el("span", {}, "inside the likely range"))),
+      el("p", { class: "muted small" }, shown.note)));
+  }
+  if (totals.length >= 2) {
+    const chart = findingChart({
+      kind: "line",
+      x: totals.map((d) => dayText(d.service_date)),
+      series: [
+        { name: "TTC countdown", values: totals.map((d) => Math.round(d.ttc_mae)) },
+        { name: "Torontrack", values: totals.map((d) => (d.mae == null ? null : Math.round(d.mae))) },
+      ],
+      y_label: "Average miss in seconds, each day",
+    });
+    chart.classList.add("in-view");
+    parts.push(el("section", { class: "card" }, el("h2", {}, "Day by day"), chart));
+  }
+  const day = (last || totals[totals.length - 1] || {}).service_date;
+  const byLine = data.daily.filter((d) => d.service_date === day && d.lead === 2 && d.route_id !== "all");
+  if (byLine.length) {
+    parts.push(el("section", { class: "card" },
+      el("h2", {}, "Two minutes out, by line"),
+      el("p", { class: "muted small" }, `When the countdown said 2 minutes, on ${dayText(day)}.`),
+      el("div", { class: "table-scroll" }, el("table", { class: "hours" },
+        el("thead", {}, el("tr", {}, ["Line", "Arrivals", "TTC miss", "Torontrack miss"].map((h) => el("th", { scope: "col" }, h)))),
+        el("tbody", {}, byLine.map((d) => el("tr", {},
+          el("td", {}, badge(d.route_id, { small: true })),
+          el("td", {}, numberFmt.format(d.samples)),
+          el("td", {}, missText(d.ttc_mae)),
+          el("td", {}, missText(d.mae)))))))));
+  }
+  parts.push(el("section", { class: "card" },
+    el("h2", {}, "Every model tried"),
+    el("p", { class: "muted small" }, "Each night's candidate, tested on the day after its training data. Average miss over every countdown that day."),
+    el("div", { class: "table-scroll" }, el("table", { class: "hours" },
+      el("thead", {}, el("tr", {}, ["Tested on", "Result", "TTC", "Candidate", "Why"].map((h) => el("th", { scope: "col" }, h)))),
+      el("tbody", {}, data.models.map((m) => el("tr", {},
+        el("td", {}, dayText(m.test_date)),
+        el("td", {}, FORECAST_STATUS[m.status] || m.status),
+        el("td", {}, missText(m.metrics.candidate.ttc_mae)),
+        el("td", {}, missText(m.metrics.candidate.mae)),
+        el("td", { class: "small" }, m.reason))))))));
+  parts.push(el("details", { class: "finding-method" },
+    el("summary", {}, "How the forecast works"),
+    el("p", {}, "For every group of arrivals (line, direction, platform, weekday or weekend, time of day, and 10, 5 or 2 minutes out) the model keeps the 10th, 50th and 90th percentile of how late trains arrived against the countdown, over the last 28 days. Groups with few arrivals lean on the larger group above them, in proportion to how few they have, so one odd evening at a quiet platform does not move its times. The middle figure shifts the arrival; the outer two give the likely range. Corrections fade to nothing as a train reaches the platform and never move a time by more than five minutes."),
+    el("p", { class: "muted small" }, "Light rail lines have no live data and keep their timetable times.")));
+  return parts;
+}
+
 async function renderEvents(dayParam) {
   const data = await api("/api/agenda");
   const { days, categories } = data;

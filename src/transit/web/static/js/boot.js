@@ -76,7 +76,7 @@ setInterval(() => {
   }
 }, 1000);
 
-const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "Explore" };
+const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", forecast: "Arrival forecasts", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "Explore" };
 
 async function renderData() {
   const data = await api("/api/data");
@@ -162,6 +162,7 @@ const EXPLORE = [
     ["#/reliability/replay", null, "Day replay", "Every train on a line over three hours of any day in the last 90, with the long gaps marked."],
   ]],
   ["The data", [
+    ["#/forecast", null, "Arrival forecasts", "Torontrack's own subway arrival times, and how they do against TTC's countdown each day."],
     ["#/findings", null, "Findings", "Sources compared: Bike Share and rain, snow and subway delays, potholes, beaches, ghost buses."],
     ["#/wrapped", null, "The year in data", "This year's highlights, from the most regular line to the busiest Bike Share dock."],
     ["#/data", null, "Data tracker", "Every record the site holds, by source, counted live."],
@@ -246,6 +247,7 @@ async function route({ refresh = false } = {}) {
     else if (kind === "replay") content = await renderReplay();
     else if (kind === "events") content = await renderEvents(id);
     else if (kind === "findings") content = await renderFindings();
+    else if (kind === "forecast") content = await renderForecast();
     else content = await renderHome();
     clearTimeout(waiting);
     if (seq !== renderSeq) return; // A newer navigation or refresh finished first.

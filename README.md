@@ -86,6 +86,14 @@ weather, built entirely on open data and tracked continuously since October 2026
 - A forecast card with conditions, warnings, an hourly chart, and what the data says the
   coming weather tends to do to Bike Share, subway delays, beaches and potholes.
 
+### Arrival forecasts
+- Torontrack's own subway arrival times. Each night a job learns how far TTC's countdown
+  was off for each line, platform, direction and time of day, tests the correction on a day
+  it has not seen, and promotes it only if it beats both TTC's countdown and the live
+  correction. Station pages show the corrected time with a likely range, the map moves
+  trains by it, and an Arrival forecasts page publishes each day's accuracy and every
+  model tried ([features](docs/features.md#arrival-forecasts)).
+
 ### Findings
 - A Findings page with analyses across the collected data, recomputed from the database:
   how rain affects Bike Share, how snow affects subway delays, the main causes of delays,
