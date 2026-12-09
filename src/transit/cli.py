@@ -25,6 +25,7 @@ from transit import (
     forecast_surface,
     maptiles,
     neighbourhood,
+    normal_service,
     ontario511,
     patios,
     planner,
@@ -320,6 +321,7 @@ def main():
                     result["motion"] = forecast_motion.train(
                         settings.database_url, version["feed_version"]
                     )
+                result["normal_service"] = normal_service.refresh(settings.database_url)
             elif args.command == "intersections-refresh":
                 client = FeedClient()
                 try:

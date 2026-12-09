@@ -606,8 +606,21 @@ function dataStrip(data) {
     el("span", { class: "data-strip-meta" }, `+${numberFmt.format(data.collected_per_day)} a day${since ? ` · collecting since ${since}` : ""} · See the data →`));
 }
 
+// Service outside its learned normal right now (transit.normal_service). Shown only when
+// something is.
+function unusualCard(data) {
+  if (!data || (!data.subway.length && !data.routes.length)) return null;
+  const mins = (s) => Math.round(s / 60);
+  return el("div", { class: "card unusual" },
+    el("h3", {}, "Running unusually now"),
+    el("ul", { class: "plain" },
+      data.subway.map((u) => el("li", {}, badge(u.line, { small: true }), ` Towards ${u.towards}: a ${mins(u.seconds)}-minute gap between ${u.behind} and ${u.ahead}. At this hour gaps are usually ${mins(u.usual_seconds)} minutes and rarely over ${mins(u.rare_seconds)}.`)),
+      data.routes.map((r) => el("li", {}, el("span", { class: "route-pill bus" }, r.short_name), ` Streets on this route are running at ${Math.round(100 * r.ratio)}% of their usual speed for the hour.`))),
+    el("p", { class: "muted small" }, "Compared with what the site has measured at this hour over the last four weeks. ", el("a", { href: "#/forecast" }, "How the site learns")));
+}
+
 async function renderHome() {
-  const [lineData, alertData, airData, weatherData, rel, dataTotals] = await Promise.all([api("/api/lines"), api("/api/alerts"), api("/api/air").catch(() => null), api("/api/weather/today").catch(() => null), api("/api/reliability").catch(() => null), api("/api/data").catch(() => null)]);
+  const [lineData, alertData, airData, weatherData, rel, dataTotals, unusual] = await Promise.all([api("/api/lines"), api("/api/alerts"), api("/api/air").catch(() => null), api("/api/weather/today").catch(() => null), api("/api/reliability").catch(() => null), api("/api/data").catch(() => null), api("/api/unusual").catch(() => null)]);
   const hourly = rel && rel.available ? rel.hourly : {};
   const accessibility = alertData.accessibility;
   const saved = await savedSection(lineData);
@@ -629,6 +642,7 @@ async function renderHome() {
     section("lines",
       el("h2", {}, "Subway lines"),
       el("ul", { class: "line-cards" }, lineData.lines.map((l) => statusLineCard(l.status, hourly[l.status.line]))),
+      unusualCard(unusual),
       Object.keys(hourly).length ? el("p", { class: "muted small" }, "Squares: today's service hour by hour, green when trains came as scheduled. ", el("a", { href: "#/reliability" }, "Reliability")) : null),
     section("find", stationSearch(lineData.stations)),
     section("alerts",

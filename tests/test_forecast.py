@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from transit import forecast, forecast_motion, forecast_surface
+from transit import forecast, forecast_motion, forecast_surface, normal_service
 from transit.db import connect
 
 NOW = datetime(2026, 12, 8, 17, 0, tzinfo=UTC)  # 12:00 in Toronto: midday on a Tuesday.
@@ -307,3 +307,32 @@ def test_the_vehicles_feed_blends_traffic_only_with_a_live_tuning():
     assert moved() == (1.2, "usual")
     assert moved(traffic={("a", "b"): 0.5}, weights={"bus": 1.0}) == (0.6, "traffic")
     assert moved(traffic={("b", "c"): 0.5}, weights={"bus": 1.0}) == (1.2, "usual")
+
+
+# Normal service (transit.normal_service).
+
+
+def test_a_gap_is_unusual_only_when_rare_for_the_hour_and_well_over_the_timetable():
+    normal = {("1", 0, "weekday", 12): {"p50": 240, "p90": 400, "p98": 600, "samples": 500}}
+    directions = [{"direction_id": 0, "towards": "Finch"}]
+    gap = {"direction_id": 0, "from_position": 3.2, "to_position": 5.0}
+    day = date(2026, 12, 8)
+
+    def check(seconds, scheduled=240):
+        g = {**gap, "seconds": seconds, "scheduled_headway_seconds": scheduled}
+        return normal_service.unusual_gaps("1", directions, [g], normal, day, NOW)
+
+    found = check(900)
+    assert found[0]["towards"] == "Finch" and found[0]["usual_seconds"] == 240
+    assert check(500) == []  # Long against the timetable, but common at this hour.
+    assert check(650, scheduled=600) == []  # Rare, but within two minutes of the timetable.
+    assert normal_service.unusual_gaps("2", directions, [{**gap, "seconds": 900}], normal, day,
+                                       NOW) == []  # fmt: skip
+
+
+def test_a_route_is_slow_when_most_of_its_streets_are():
+    segments = [{"ratio": 0.5, "routes": ["504"]} for _ in range(5)]
+    segments += [{"ratio": 0.9, "routes": ["504", "29"]} for _ in range(4)]
+    segments += [{"ratio": None, "routes": ["29"]}]
+    slow = normal_service.slow_routes(segments)
+    assert [r["route_id"] for r in slow] == ["504"] and slow[0]["segments"] == 9

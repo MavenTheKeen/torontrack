@@ -93,6 +93,10 @@ weather, built entirely on open data and tracked continuously since October 2026
   correction. Station and stop pages show the corrected time with a likely range, the map moves
   trains by it, and an Arrival forecasts page publishes each day's accuracy and every
   model tried ([features](docs/features.md#arrival-forecasts)).
+- Bus and streetcar motion tuned nightly: a replay of the previous day decides how much
+  of each street's live speed to blend into the usual pace, live only when it wins.
+- A learned picture of normal service: the Status page flags subway gaps rarer than 98% of
+  those measured at that hour, and routes whose streets run far below their usual speed.
 
 ### Findings
 - A Findings page with analyses across the collected data, recomputed from the database:

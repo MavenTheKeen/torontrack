@@ -275,6 +275,15 @@ countdown as published (`transit.forecast`, migration 0042, page `#/forecast`).
    against no blending and the live weights. `pace_source` in `/api/vehicles` is `traffic`
    where the blend changed a vehicle's pace. Usual segment speeds need about a week of
    history, so the first tuning follows that.
+8. **Normal service** (`transit.normal_service`, migration 0045, `GET /api/unusual`). The
+   nightly job also rebuilds the 50th, 90th and 98th percentiles of measured gaps between
+   subway trains over 28 service days, by line, direction, day type and service hour
+   (`forecast.normal_headways`). A live gap is shown in "Running unusually now" on the
+   Status page when it is longer than 98% of the gaps measured at that hour (with at least
+   200 measured) and at least two minutes over the timetable's headway. A bus or streetcar
+   route is shown when the median live speed over at least five of its segments is under
+   75% of their usual speed for the hour. The 98th percentile is on average about six
+   times the median gap, so only genuine disruptions qualify; the card is hidden otherwise.
 
 ## Findings
 

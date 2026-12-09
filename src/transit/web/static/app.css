@@ -1268,3 +1268,4 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 .select-row select { font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .camera-image { display: block; width: 100%; height: auto; aspect-ratio: 352 / 240; margin: 8px 0; border-radius: var(--radius-sm); background: var(--surface-2); }
 .status-line .legend-line { margin-right: 4px; }
+.card.unusual { margin-top: 12px; }

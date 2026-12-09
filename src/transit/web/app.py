@@ -44,6 +44,7 @@ from transit import (
     forecast_motion,
     forecast_surface,
     neighbourhood,
+    normal_service,
     ontario511,
     patios,
     places,
@@ -769,6 +770,60 @@ def create_app(
             }
 
         return cached("trains", build, store=live)
+
+    @app.get("/api/unusual")
+    def unusual():
+        """Service running outside its learned normal right now (transit.normal_service):
+        subway gaps longer than nearly all measured at this hour, and bus and streetcar
+        routes whose streets run well under their usual speed."""
+
+        def build(conn, now):
+            static, state = schedule(conn), queries.feed_state(conn)
+            try:
+                normal = slow.get("normal-headways", lambda: normal_service.load(conn))
+            except psycopg.errors.UndefinedTable:  # Before migration 0045.
+                conn.rollback()
+                normal = {}
+            fresh = queries.freshness(state, "trips_subway", now, queries.PREDICTIONS_STALE)
+            gaps = []
+            if normal and not fresh["stale"]:
+                model, day = arrival_model(conn), queries.service_date(now)
+                for meta in static["lines"]:
+                    if meta["timetable"]:
+                        continue
+                    stations = queries.line_stations(conn, static["version"], meta["id"])
+                    predictions = forecast.adjust(
+                        model,
+                        queries.line_predictions(conn, static["version"], meta["id"], now),
+                        now,
+                        day,
+                    )
+                    trains = queries.train_positions(
+                        predictions, meta["id"], stations, static["segments"], now
+                    )
+                    headways = queries.scheduled_headways(conn, static["version"], meta["id"], now)
+                    for u in normal_service.unusual_gaps(
+                        meta["id"],
+                        meta["directions"],
+                        queries.gaps(trains, headways),
+                        normal,
+                        day,
+                        now,
+                    ):
+                        u["behind"] = stations[round(u.pop("from_position"))]["name"]
+                        u["ahead"] = stations[round(u.pop("to_position"))]["name"]
+                        gaps.append(u)
+            try:
+                segments = traffic_ratios.get(
+                    "ratios", lambda: traffic.live(conn, queries.feed_version(conn), now)
+                )
+                routes = normal_service.slow_routes(segments)
+            except (psycopg.Error, queries.NotFound):
+                conn.rollback()
+                routes = []
+            return {"subway": gaps, "routes": routes[: normal_service.ROUTES_SHOWN]}
+
+        return cached("unusual", build)
 
     def surface_network(conn):
         version = queries.feed_version(conn)
