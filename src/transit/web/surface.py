@@ -13,7 +13,7 @@ pace from here.
 
 from datetime import date, datetime, timedelta
 
-from transit import forecast_surface
+from transit import forecast_motion, forecast_surface
 from transit.ttc.matching import M_PER_DEG_LAT, M_PER_DEG_LON, locate, pattern_index
 from transit.ttc.realtime import TORONTO
 
@@ -186,11 +186,20 @@ def patterns(conn, version: str) -> dict:
     }
 
 
-def vehicles(matched: list[dict], now: datetime, pace: dict | None = None) -> dict:
+def vehicles(
+    matched: list[dict],
+    now: datetime,
+    pace: dict | None = None,
+    traffic: dict | None = None,
+    weights: dict | None = None,
+) -> dict:
     """Every vehicle with, when matched to a pattern, what moving it needs (motion.js):
     the pattern, its fractional stop position, the report time (epoch seconds), whether it
     reported standing still, and its pace (1.0 = timetable): its route's usual pace this
-    hour where measured. `pace_source` says which (usual or timetable)."""
+    hour where measured. `pace_source` says which (usual or timetable). With a live motion
+    tuning (transit.forecast_motion), the usual pace is blended with the live speed of the
+    segment the vehicle is on, `traffic` {(from_stop, to_stop): live/usual}, and
+    `pace_source` is "traffic"."""
     newest = max((v["reported_at"] for v in matched), default=None)
     hour = now.astimezone(TORONTO).hour
     pace = pace or {}
@@ -200,6 +209,12 @@ def vehicles(matched: list[dict], now: datetime, pace: dict | None = None) -> di
             return [None, None, None, None]
         key = (v["route_id"], v["pattern"]["direction_id"], hour)
         chosen, source = (pace[key], "usual") if key in pace else (1.0, "timetable")
+        stops, at = v["pattern"]["stops"], int(v["position"])
+        if source == "usual" and traffic and weights and at + 1 < len(stops):
+            live_ratio = traffic.get((stops[at], stops[at + 1]))
+            tuned = forecast_motion.adjusted_pace(chosen, v["mode"], live_ratio, weights)
+            if tuned != chosen:
+                chosen, source = tuned, "traffic"
         return [
             v["pattern"]["pattern_id"],
             round(v["position"], 4),

@@ -469,7 +469,7 @@ def summary(conn, kind: str = KIND, method: str = METHOD, days: int = 60) -> dic
     """The live model, recent models and the daily record of one kind, for /api/forecast."""
     models = conn.execute(
         """SELECT model_id, method, trained_at, train_from, train_to, test_date, samples,
-                  metrics, status, reason, promoted_at, retired_at
+                  params, metrics, status, reason, promoted_at, retired_at
            FROM forecast.models WHERE kind = %s ORDER BY model_id DESC LIMIT 30""",
         (kind,),
     ).fetchall()

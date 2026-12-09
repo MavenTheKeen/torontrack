@@ -94,7 +94,8 @@ def settings():
         )
         conn.execute(
             """TRUNCATE forecast.models, forecast.daily_scores, forecast.surface_error_days,
-               normalized.ttc_surface_countdowns, normalized.ttc_surface_predictions CASCADE"""
+               forecast.motion_days, normalized.ttc_surface_countdowns,
+               normalized.ttc_surface_predictions CASCADE"""
         )
         # Incremental dbt models keep history between builds by design; tests start empty.
         for table in (

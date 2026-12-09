@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from transit import forecast, forecast_surface
+from transit import forecast, forecast_motion, forecast_surface
 from transit.db import connect
 
 NOW = datetime(2026, 12, 8, 17, 0, tzinfo=UTC)  # 12:00 in Toronto: midday on a Tuesday.
@@ -247,3 +247,63 @@ def test_a_surface_candidate_is_stored_and_promoted_when_it_wins(settings):
         record = forecast.summary(conn, forecast_surface.KIND, forecast_surface.METHOD)
         assert record["live"]["model_id"] == result["model_id"]
         assert any(d["route_id"] == "504" for d in record["daily"])
+
+
+# Motion tuning (transit.forecast_motion).
+
+
+def step(mode="bus", actual=120.0, scheduled=100.0, pace=1.0, live=None):
+    """A replayed step; `live` is the live speed as a share of the usual speed."""
+    row = {"mode": mode, "actual": actual, "scheduled": scheduled, "pace": pace,
+           "live_metres": 0, "live_seconds": 0, "live_steps": 0,
+           "usual_metres": 1000, "usual_seconds": 100, "usual_steps": 100}  # fmt: skip
+    if live is not None:
+        row.update(live_metres=1000 * live, live_seconds=100, live_steps=10)
+    return row
+
+
+def test_the_live_ratio_needs_enough_of_both_speeds_and_is_capped():
+    assert forecast_motion.ratio(500, 100, 10, 1000, 100, 100) == 0.5
+    assert forecast_motion.ratio(500, 100, 1, 1000, 100, 100) is None  # Too few live steps.
+    assert forecast_motion.ratio(500, 100, 10, 1000, 100, 5) is None  # No usual yet.
+    assert forecast_motion.ratio(50, 100, 10, 1000, 100, 100) == forecast_motion.RATIO_LIMITS[0]
+
+
+def test_replay_finds_the_weight_that_follows_slow_streets():
+    # Streets running at half speed, and vehicles taking twice the timetable time.
+    rows = [step(actual=200, live=0.5) for _ in range(50)] + [step(actual=100) for _ in range(50)]
+    sums = forecast_motion.replay(rows)
+    assert sums[("bus", 1.0)]["abs"] == 0 and sums[("bus", 0.0)]["abs"] == 50 * 100
+    assert sums[("bus", 0.0)]["with_ratio"] == 50
+    weights = forecast_motion.choose(sums)
+    assert weights == {"bus": 1.0}
+    scores = forecast_motion.score(sums, weights)
+    assert scores[("all", 0)]["mae"] == 0 and scores[("all", 0)]["ttc_mae"] == 50
+    assert forecast_motion.score(sums, {})[("all", 0)]["mae"] == 50
+
+
+def test_vehicles_move_at_the_usual_pace_blended_with_their_street():
+    assert forecast_motion.adjusted_pace(1.2, "bus", 0.5, {"bus": 1.0}) == 0.6
+    assert forecast_motion.adjusted_pace(1.2, "bus", 0.5, {"bus": 0.0}) == 1.2
+    assert forecast_motion.adjusted_pace(1.2, "streetcar", 0.5, {"bus": 1.0}) == 1.2
+    assert forecast_motion.adjusted_pace(1.2, "bus", None, {"bus": 1.0}) == 1.2
+
+
+def test_the_vehicles_feed_blends_traffic_only_with_a_live_tuning():
+    from transit.web import surface
+
+    v = {"vehicle_id": "1", "route_id": "504", "mode": "bus", "lat": 43.65, "lon": -79.38,
+         "bearing": 90, "occupancy": None, "reported_at": NOW, "speed_mps": 5,
+         "pattern": {"pattern_id": 7, "direction_id": 0, "towards": "East",
+                     "stops": ["a", "b", "c"]},
+         "position": 0.4}  # fmt: skip
+    pace = {("504", 0, 12): 1.2}
+
+    def moved(**kwargs):
+        out = surface.vehicles([v], NOW, pace, **kwargs)
+        row = dict(zip(out["fields"], out["vehicles"][0], strict=True))
+        return row["pace"], row["pace_source"]
+
+    assert moved() == (1.2, "usual")
+    assert moved(traffic={("a", "b"): 0.5}, weights={"bus": 1.0}) == (0.6, "traffic")
+    assert moved(traffic={("b", "c"): 0.5}, weights={"bus": 1.0}) == (1.2, "usual")

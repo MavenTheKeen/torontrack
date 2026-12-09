@@ -21,6 +21,7 @@ from transit import (
     food_licences,
     food_notable,
     forecast,
+    forecast_motion,
     forecast_surface,
     maptiles,
     neighbourhood,
@@ -122,7 +123,7 @@ def main():
     commands.add_parser("intersections-refresh", help="Load the City's street intersections")
     commands.add_parser(
         "forecast-train",
-        help="Score yesterday's subway and bus arrival times and train the next corrections",
+        help="Score yesterday's arrival times and map motion, and train the next corrections",
     )
     commands.add_parser("fire-refresh", help="Load Toronto Fire Services active incidents")
     commands.add_parser("ontario511-refresh", help="Load Ontario 511 road events")
@@ -310,6 +311,15 @@ def main():
                     "subway": forecast.train(settings.database_url),
                     "surface": forecast_surface.train(settings.database_url),
                 }
+                with connect(settings.database_url) as conn:
+                    version = conn.execute(
+                        """SELECT feed_version FROM normalized.ttc_gtfs_versions
+                           ORDER BY loaded_at DESC, feed_version LIMIT 1"""
+                    ).fetchone()
+                if version:
+                    result["motion"] = forecast_motion.train(
+                        settings.database_url, version["feed_version"]
+                    )
             elif args.command == "intersections-refresh":
                 client = FeedClient()
                 try:

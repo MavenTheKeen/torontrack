@@ -41,6 +41,7 @@ from transit import (
     food_licences,
     food_notable,
     forecast,
+    forecast_motion,
     forecast_surface,
     neighbourhood,
     ontario511,
@@ -696,6 +697,27 @@ def create_app(
             conn.rollback()
             return None
 
+    traffic_ratios = TTLCache(60)
+
+    def motion_tuning(conn, now):
+        """The live motion tuning's weights and each segment's live speed against its
+        usual speed, for blending into the pace vehicles move at (transit.forecast_motion).
+        Nothing before a tuning is live."""
+        try:
+            weights = slow.get("forecast-motion", lambda: forecast_motion.load_live(conn))
+            if not weights or not any(weights.values()):
+                return None, None
+            segments = traffic_ratios.get(
+                "ratios", lambda: traffic.live(conn, queries.feed_version(conn), now)
+            )
+        except (psycopg.Error, queries.NotFound):
+            conn.rollback()
+            return None, None
+        ratios = {
+            tuple(s["id"].split("-", 1)): s["ratio"] for s in segments if s["ratio"] is not None
+        }
+        return ratios, weights
+
     @app.get("/api/forecast")
     def forecast_record():
         """Torontrack's arrival corrections, subway and surface: the live model, the models
@@ -705,6 +727,7 @@ def create_app(
             lambda conn, now: {
                 "subway": forecast.summary(conn),
                 "surface": forecast.summary(conn, forecast_surface.KIND, forecast_surface.METHOD),
+                "motion": forecast.summary(conn, forecast_motion.KIND, forecast_motion.METHOD),
             },
         )
 
@@ -813,8 +836,9 @@ def create_app(
                 conn.rollback()
                 headways = {}
             found = matched(conn, now)
+            ratios, weights = motion_tuning(conn, now)
             return {
-                **surface.vehicles(found, now, pace),
+                **surface.vehicles(found, now, pace, ratios, weights),
                 "bunched": surface.bunched(found, now, headways),
             }
 

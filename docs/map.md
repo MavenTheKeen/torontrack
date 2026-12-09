@@ -128,6 +128,11 @@ is used.
 was tried on 2026-10-16 and measured worse: over 10 minutes, a median error of 87 m at
 the next report against 45 m for the usual pace, so it is not used.
 
+Since December 2026 the pace can also follow the street the vehicle is on: a nightly
+replay chooses how much of each segment's live speed to blend in, and the weights go live
+only when they beat the usual pace alone on a day they were not chosen from
+([features](features.md#arrival-forecasts), item 7).
+
 `scripts/motion_check.py` measures both sides of this against the live site: `accuracy`
 compares where the map would place each vehicle when its next report arrives with that
 report, by pace source; `smoothness` samples the drawn vehicles in a headless browser and

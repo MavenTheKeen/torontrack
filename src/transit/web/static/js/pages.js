@@ -661,6 +661,30 @@ function forecastSection(data, title, routeCell, routesNote, routeRows) {
   return parts;
 }
 
+// How buses and streetcars move between reports: the nightly replay of the usual pace,
+// with and without the live street speed blended in (transit.forecast_motion).
+function motionSection(data) {
+  const parts = [el("h2", { class: "forecast-kind" }, "Moving vehicles on the map")];
+  const intro = "Between reports, the map moves each bus and streetcar at its route's usual pace for the hour. Each night the previous day is replayed stop by stop to test how much of the street's live speed, measured over the half hour before, to blend into that pace.";
+  if (!data || !data.models.length) {
+    parts.push(el("p", {}, intro), el("p", { class: "muted" }, "The first replay is scored once street speeds have a usual figure to compare with, after about a week of collection."));
+    return parts;
+  }
+  const m = data.models[0];
+  const c = m.metrics.candidate;
+  const live = data.live;
+  const names = { bus: "buses", streetcar: "streetcars" };
+  const weights = live && live.params ? Object.entries(live.params.weights || {}) : [];
+  parts.push(el("p", {}, intro), el("section", { class: "card" },
+    el("h3", {}, `Replay of ${forecastDay(m.test_date)}`),
+    el("div", { class: "stat-row" },
+      el("div", { class: "stat" }, el("b", {}, missText(c.ttc_mae)), el("span", {}, "usual pace alone, per stop")),
+      el("div", { class: "stat" }, el("b", {}, missText(c.mae)), el("span", {}, "with live street speed")),
+      el("div", { class: "stat" }, el("b", {}, FORECAST_STATUS[m.status] || m.status), el("span", {}, m.reason))),
+    weights.length ? el("p", { class: "muted small" }, `Live blend of street speed: ${weights.map(([mode, w]) => `${names[mode] || mode} ${Math.round(100 * w)}%`).join(", ")}.`) : null));
+  return parts;
+}
+
 async function renderForecast() {
   const data = await api("/api/forecast");
   return [
@@ -670,6 +694,7 @@ async function renderForecast() {
     forecastSection(data.surface, "Buses and streetcars", (id) => el("span", { class: "route-pill bus" }, id),
       "The ten routes where the correction helped most.",
       (rows) => rows.filter((d) => d.mae != null && d.samples >= 50).sort((x, y) => (y.ttc_mae - y.mae) - (x.ttc_mae - x.mae)).slice(0, 10)),
+    motionSection(data.motion),
     el("details", { class: "finding-method" },
       el("summary", {}, "How the forecast works"),
       el("p", {}, "For every group of arrivals (line or route, direction, weekday or weekend, time of day, and 10, 5 or 2 minutes out; on the subway also the platform) the model keeps the 10th, 50th and 90th percentile of how late vehicles arrived against the countdown, over the last 28 days. Groups with few arrivals lean on the larger group above them, in proportion to how few they have, so one odd evening does not move their times. The middle figure shifts the arrival; the outer two give the likely range. Corrections fade to nothing as a vehicle reaches the stop and never move a time by more than five minutes."),

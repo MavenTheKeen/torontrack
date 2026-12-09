@@ -264,6 +264,17 @@ countdown as published (`transit.forecast`, migration 0042, page `#/forecast`).
    are within half a bin of exact. Stop pages show the corrected time and likely range for
    TTC predictions of vehicles matched to a pattern; Torontrack's own estimates and
    neighbouring agencies' predictions are unchanged.
+7. **Motion on the map** (`transit.forecast_motion`, migration 0044). Vehicles move at
+   their route's usual pace, multiplied by (live speed / usual speed) ^ weight for the
+   segment they are on, with one weight for buses and one for streetcars between 0 and 1.
+   Each night the previous service day is replayed between consecutive measured passages
+   (about 48,000 steps, 45 seconds of database time): the time each step took against the
+   time each weight would have predicted from the segment speeds of the half hour before.
+   Error sums per day, mode and weight are kept (`forecast.motion_days`); the candidate is
+   the weight with the least error over the 14 days before, tested on the previous day
+   against no blending and the live weights. `pace_source` in `/api/vehicles` is `traffic`
+   where the blend changed a vehicle's pace. Usual segment speeds need about a week of
+   history, so the first tuning follows that.
 
 ## Findings
 
