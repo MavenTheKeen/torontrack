@@ -452,6 +452,15 @@ async function savedSection(lineData) {
 // tips, any warning in force, and Downtown's Air Quality Health Index.
 const aqhiHourFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "numeric" });
 const AQHI_CLASS = { Low: "ok", Moderate: "warn", High: "bad", "Very high": "bad" };
+// Environment and Climate Change Canada's advice for the general population, by risk band.
+const AQHI_ADVICE = {
+  Low: "Ideal air for being outside",
+  Moderate: "No need to change plans unless you feel symptoms",
+  High: "Consider easing off strenuous activity outdoors",
+  "Very high": "Reduce or reschedule strenuous activity outdoors",
+};
+// The official AQHI colours, 1 to 10 and 10+ (the same scale as the weather map).
+const AIR_SCALE = ["#00ccff", "#0099cc", "#006699", "#ffff00", "#ffcc00", "#ff9933", "#ff6666", "#ff0000", "#cc0000", "#990000", "#660000"];
 // Weather icons: small filled drawings on a 48-unit grid, animated in app.css (rain falls,
 // snow drifts, rays turn, wind streams) and still when the visitor prefers reduced motion.
 const WX_CLOUD = "M14 35a8 8 0 0 1-1-15.9A11 11 0 0 1 34 17.2 9 9 0 0 1 35 35z";
@@ -502,6 +511,11 @@ const WX_ICONS = {
       svgNode("circle", { cx: 32, cy: 31, r: 2, class: "wx-bus-glass" })),
     svgNode("path", { d: "M14 38v4M34 38v4", class: "wx-bus-wheel" }),
   ],
+  air: () => [
+    svgNode("path", { d: "M10 38C10 20 22 9 40 8c1 18-10 30-28 30z", class: "wx-leaf" }),
+    svgNode("path", { d: "M12 36C20 28 27 21 34 14", class: "wx-vein" }),
+    ...["M4 18h10", "M4 26h7"].map((d, k) => svgNode("path", { d, class: "wx-breeze", "data-k": k })),
+  ],
   warning: () => [
     svgNode("path", { d: "M24 5 45 42H3z", class: "wx-warn" }),
     svgNode("path", { d: "M24 18v12M24 35.5v.5", class: "wx-warn-mark" }),
@@ -550,6 +564,44 @@ function weatherMapLink(text) {
   return link;
 }
 
+// A ten-step strip in the AQHI colours with a marker at the reading; 10+ sits past the end.
+function airScale(aqhi) {
+  const step = 22, gap = 2, width = 11 * step;
+  const at = Math.max(1, Math.min(11, Math.round(aqhi)));
+  const x = (at - 1) * step + (step - gap) / 2;
+  return svgNode("svg", { class: "air-scale", viewBox: `0 0 ${width} 24`, "aria-hidden": "true", focusable: "false" },
+    AIR_SCALE.map((colour, k) => svgNode("rect", {
+      x: k * step, y: 10, width: step - gap, height: 8, rx: 2, fill: colour, class: k + 1 === at ? "air-step on" : "air-step",
+    })),
+    svgNode("path", { d: `M${x - 5} 1h10l-5 6z`, class: "air-marker" }));
+}
+
+// What the next 12 hours of the Downtown forecast hold, compared with the reading now.
+function airOutlook(now, forecast) {
+  const hours = (forecast || []).slice(0, 12);
+  if (!hours.length) return null;
+  const peak = hours.reduce((a, b) => (b.aqhi > a.aqhi ? b : a));
+  const low = hours.reduce((a, b) => (b.aqhi < a.aqhi ? b : a));
+  if (Math.round(peak.aqhi) > Math.round(now)) return `Rising to ${Math.round(peak.aqhi)} around ${aqhiHourFmt.format(new Date(peak.at))}`;
+  if (Math.round(low.aqhi) < Math.round(now)) return `Easing to ${Math.round(low.aqhi)} around ${aqhiHourFmt.format(new Date(low.at))}`;
+  return "Steady through the next 12 hours";
+}
+
+function airPanel(main, forecast) {
+  const value = Math.round(main.aqhi);
+  const outlook = airOutlook(main.aqhi, forecast);
+  return el("div", { class: `air-panel ${AQHI_CLASS[main.risk] || ""}` },
+    wxIcon("air", "wx air-icon"),
+    el("div", { class: "air-body" },
+      el("p", { class: "air-head" },
+        el("span", {}, "Air quality"),
+        el("span", { class: "air-value" }, value > 10 ? "10+" : String(value)),
+        el("span", { class: `tag ${AQHI_CLASS[main.risk] || ""}` }, `${main.risk} risk`)),
+      airScale(main.aqhi),
+      el("p", { class: "muted small air-note" },
+        [AQHI_ADVICE[main.risk], outlook, `${main.name}, ${aqhiHourFmt.format(new Date(main.observed_at))}`].filter(Boolean).join(" · "))));
+}
+
 function outsideCard(today, air) {
   const main = air && air.stations.length ? air.stations[0] : null;
   if (!today && !main) return null;
@@ -572,9 +624,7 @@ function outsideCard(today, air) {
             el("span", { class: "tip-text" }, w.url ? el("a", { href: w.url, target: "_blank", rel: "noopener" }, el("strong", {}, w.title)) : el("strong", {}, w.title), el("span", {}, "In force, from Environment Canada")))),
           tips.map((tip) => el("li", { class: `tip ${tip.kind}` }, tipIcon(tip.kind), tipText(tip.text))))
       : today ? el("p", { class: "muted small" }, "Nothing to plan around: mild, dry and calm for the next 12 hours.") : null,
-    main ? el("p", { class: "outside-air" }, "Air quality ",
-      el("span", { class: `tag ${AQHI_CLASS[main.risk] || ""}` }, `${Math.round(main.aqhi)} · ${main.risk.toLowerCase()} risk`),
-      el("span", { class: "muted small" }, ` ${main.name}, ${aqhiHourFmt.format(new Date(main.observed_at))}`)) : null,
+    main ? airPanel(main, air.forecast) : null,
     el("p", { class: "muted small" }, "Environment and Climate Change Canada forecast for the next 12 hours; air quality on the Air Quality Health Index, 1 to 10+."));
 }
 
