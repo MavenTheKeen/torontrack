@@ -273,6 +273,7 @@ nav.primary a[aria-current="page"] { color: var(--sign-text); border-bottom-colo
 .day-strip {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(58px, 1fr); gap: 6px;
   overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 2px 8px; margin: 0 -2px;
+  position: relative; /* Holds the absolutely placed screen-reader labels, which otherwise widen the page. */
 }
 .day {
   scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 2px;
