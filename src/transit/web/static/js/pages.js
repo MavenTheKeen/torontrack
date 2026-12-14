@@ -307,19 +307,21 @@ function inArea(e, area) {
 
 // Options for the Area menu: everywhere, all of Toronto and its districts, then each other
 // town with events, busiest first. A remembered area with no events stays listed.
+// The Area menu: everywhere, then Toronto and its districts, then the towns nearby.
 function areaOptions(events, districts, chosen) {
   const counts = new Map();
   for (const e of events) if (e.area) counts.set(e.area, (counts.get(e.area) || 0) + 1);
-  const label = (name) => `${name} (${numberFmt.format(counts.get(name) || 0)})`;
-  const toronto = events.filter((e) => e.in_toronto).length;
+  const n = (count) => numberFmt.format(count);
+  const option = (value, text) => el("option", { value, selected: value === chosen ? "" : null }, text);
   const towns = [...counts.keys()].filter((a) => a !== "Toronto" && !districts.includes(a))
     .sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b));
   if (!["all", "toronto", ...districts, ...towns].includes(chosen)) towns.push(chosen);
   return [
-    ["all", `All areas (${numberFmt.format(events.length)})`],
-    ["toronto", `All of Toronto (${numberFmt.format(toronto)})`],
-    ...districts.filter((d) => counts.has(d) || d === chosen).map((d) => [d, `\u2003${label(d)}`]),
-    ...towns.map((t) => [t, label(t)]),
+    option("all", `All areas (${n(events.length)})`),
+    el("optgroup", { label: "Toronto" },
+      option("toronto", `All of Toronto (${n(events.filter((e) => e.in_toronto).length)})`),
+      districts.filter((d) => counts.has(d) || d === chosen).map((d) => option(d, `${d} (${n(counts.get(d) || 0)})`))),
+    towns.length ? el("optgroup", { label: "Nearby" }, towns.map((t) => option(t, `${t} (${n(counts.get(t) || 0)})`))) : null,
   ];
 }
 const EVENT_NEAR_M = 3000;
@@ -782,11 +784,10 @@ async function renderEvents(dayParam) {
     el("p", { class: "muted" }, "What's on in Toronto and nearby over the next two weeks, and the station to get there."),
     el("label", { class: "select-row event-area" },
       el("span", {}, "Area"),
-      el("select", { "data-event-area": "1" }, areaOptions(data.events, districts, area).map(([value, text]) =>
-        el("option", { value, selected: value === area ? "" : null }, text)))),
+      el("select", { "data-event-area": "1" }, areaOptions(data.events, districts, area))),
     el(
       "div",
-      { class: "event-filters", role: "group", "aria-label": "Show" },
+      { class: "chips event-filters", role: "group", "aria-label": "Show" },
       EVENT_FILTERS.map(([key, label]) => el("button", { type: "button", class: "chip small", "aria-pressed": String(f === key), "data-event-filter": key }, label)),
     ),
     eventsState.nearError ? el("p", { class: "muted small", role: "status" }, eventsState.nearError) : null,

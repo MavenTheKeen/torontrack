@@ -268,7 +268,9 @@ nav.primary a[aria-current="page"] { color: var(--sign-text); border-bottom-colo
 @media (max-width: 380px) { .brand-name { display: none; } }
 
 /* Events page: a strip of days, then the chosen day as a timeline. */
-.event-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+/* One scrolling row of filters, like the days below it. */
+.chips.event-filters { margin-top: 4px; margin-bottom: 6px; }
+.event-area select { flex: 1; min-width: 0; padding: 6px 8px; }
 .event-filters .chip { box-shadow: none; border: 1px solid var(--border); }
 .day-strip {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(58px, 1fr); gap: 6px;
