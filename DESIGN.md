@@ -29,6 +29,7 @@ otherwise.
 10. [Known weaknesses and next improvements](#10-known-weaknesses-and-next-improvements)
 11. [Interview questions and answers](#11-interview-questions-and-answers)
 12. [What could not be verified](#12-what-could-not-be-verified)
+13. [Repository guide: every folder and file](#13-repository-guide-every-folder-and-file)
 
 ---
 
@@ -56,7 +57,7 @@ Size of the codebase (8 December 2026):
 | Python application (`src/transit`) | about 20,800 lines in 80 modules |
 | Tests (`tests`, `airflow/tests`) | about 10,100 lines; 518 pytest tests plus 14 Airflow DAG tests |
 | Front end (`src/transit/web/static`) | about 9,400 lines of JavaScript and CSS |
-| Schema | 2 baseline schema files and 41 numbered migrations, about 250 tables |
+| Schema | 2 baseline schema files and 45 numbered migrations, about 250 tables |
 | dbt | 8 staging and 22 analytics models |
 | HTTP endpoints | 61 routes in `src/transit/web/app.py` |
 | Commits | 234 since 14 October 2026 (the repository was re-created that day; earlier history is not in this repository) |
@@ -322,13 +323,13 @@ instance of each job at a time, with retries and per-job timeouts. The Airflow D
 | `bike_forecast` | daily 08:15 | Typical dock availability by hour |
 | `street_safety` | daily 11:30 | Cameras, KSI collisions, crime rates, intersections |
 
-There are 20 jobs in all (`scheduler.JOBS`).
+There are 21 jobs in all (`scheduler.JOBS`).
 
 ### 4.3 Database schema
 
 PostgreSQL 16. The original schema files (`src/transit/ttc/schema.sql`,
 `src/transit/bikeshare/schema.sql`) are frozen baselines; every later change is a
-numbered migration in `src/transit/migrations` (0001 to 0041), applied once, in order,
+numbered migration in `src/transit/migrations` (0001 to 0045), applied once, in order,
 inside one transaction by `transit init-db`, and recorded in `ops.schema_migrations`.
 Migrations are serialized with an advisory lock (`locks.SCHEMA_MIGRATION`).
 
@@ -842,3 +843,246 @@ than correctness.
 - The timing of the street-traffic and event-traffic findings: they appear only once enough
   days are processed, which had not happened at the time of writing.
 - Commit history before 14 October 2026 is not in this repository.
+
+---
+
+## 13. Repository guide: every folder and file
+
+This section lists every folder in the repository, what it contains and what part of the
+system it serves. Line counts are approximate, taken from the code on 9 December 2026.
+
+### 13.1 Top level
+
+```
+.
+├── src/transit/        the application: collectors, loaders, scheduler, web API, front end
+├── tests/              pytest suite and recorded real responses
+├── dbt/                analytical SQL models (staging and analytics schemas)
+├── airflow/            Airflow DAGs mirroring the production scheduler, for local use
+├── dashboard/          Streamlit operator dashboard (localhost only)
+├── deploy/             server setup, release, backup and reverse-proxy files
+├── docker/             extra container definitions (planner, dbt)
+├── scripts/            one-off and production check scripts, not part of the running system
+├── docs/               feature and operations documentation, screenshots
+├── secrets/            secret files mounted into containers (not in git)
+└── .github/            CI, uptime check and Dependabot configuration
+```
+
+| File | Purpose |
+|---|---|
+| `README.md` | Public introduction: what the site does, screenshots, how to run it. |
+| `DESIGN.md` | This document. |
+| `SECURITY.md` | How to report a vulnerability and what the project protects. |
+| `LICENSE` | Licence for the code. Data sources keep their own licences. |
+| `pyproject.toml`, `uv.lock` | Python package definition (`transit`), dependencies pinned by `uv`, ruff and pytest settings. The `transit` command is declared here. |
+| `.python-version` | Python 3.12, read by `uv`. |
+| `Dockerfile` | The one application image used by every Python service (collectors, scheduler, web, alerts), each started with a different `transit` subcommand. |
+| `compose.yaml` | All services, volumes and profiles for local and production use. |
+| `compose.prod.yaml` | Production overrides: read-only web login, Caddy with automatic TLS, daily backup container. |
+| `compose.proxied.yaml` | Production behind an existing reverse proxy on another host (the current setup). |
+| `.env.example` | Every setting with its default; copied to `.env`. Settings only, never secrets. |
+| `.dockerignore`, `.gitignore`, `.gitattributes` | Keep secrets, virtual environments and data out of images and git; fix line endings. |
+
+### 13.2 `src/transit`: the application
+
+One Python package. Each data source has its own module with the same shape: fetch, parse
+into rows, write in one transaction, log the outcome to an `ops.*_refreshes` table. Pure
+parsing functions are kept apart from database code so they can be tested without a database.
+
+**Core and infrastructure**
+
+| Module | What it does |
+|---|---|
+| `cli.py` | The `transit` command. Every service and scheduled job is a subcommand (`init-db`, `ttc-collect`, `transform`, `schedule`, `alerts`, `export`, and one `*-refresh` per source). |
+| `config.py` | Reads all settings once at startup into one `Settings` object; secrets come from `*_FILE` paths. |
+| `db.py` | Database connections, `init-db` (baseline schema plus migrations) and the read-only `transit_web` role. |
+| `locks.py` | Every PostgreSQL advisory lock ID in one place, so two features can never share one. |
+| `http.py` | `FeedClient`: timeouts, bounded retries with backoff, `Retry-After` handling and response size limits. |
+| `scheduler.py` | The production job scheduler (21 jobs on cron expressions, one instance per job, retries, timeouts). |
+| `transform.py` | Runs `dbt build` in its own environment under a lock and stores each test result and node time in `ops.transformation_runs`. |
+| `alerts.py` | Pipeline-health checks once a minute; one ntfy message after 3 minutes unhealthy and one on recovery. |
+| `uptime.py` | Requests `/api/lines` through the public address and records availability. |
+| `push.py` | Encrypted, VAPID-signed browser notifications for subway line status and the weekday commute check. |
+| `exports.py` | Daily Parquet and gzipped CSV files of the project's own data, each with a JSON description. |
+
+**`src/transit/ttc`: TTC subway, buses and streetcars**
+
+| Module | What it does |
+|---|---|
+| `sources.py` | The official TTC feed URLs. Only the collector uses them. |
+| `collector.py` | The always-on collector: polls six feeds every 10 or 30 seconds, applies retention hourly, compacts indexes daily. |
+| `realtime.py` | Decodes and validates GTFS-Realtime trip updates and alerts (pure functions, no database). |
+| `store.py` | Stores raw snapshots, then normalizes them in a separate transaction: predictions, train visits, arrival inference, record issues. |
+| `static_gtfs.py` | Parses the subway and light rail part of the static schedule; versions it by the zip's SHA-256. |
+| `surface.py` | Parses buses and streetcars from the static schedule into routes, stops and stop patterns, streaming `stop_times.txt`. |
+| `matching.py` | Snaps a vehicle's GPS position to the nearest point on one of its route's stop patterns. |
+| `passages.py` | Derives the stops a vehicle passed between two reports and times each one. |
+| `delays.py` | Loads the TTC's official monthly subway delay log for comparison with the project's own measurements. |
+| `schema.sql` | Frozen baseline schema for TTC tables. Later changes are migrations. |
+
+**`src/transit/bikeshare`: Bike Share Toronto**
+
+| Module | What it does |
+|---|---|
+| `parsing.py` | The GBFS 3.0 fields used; unknown fields stay in the raw payload. |
+| `ingestion.py` | One collection (discovery, station information, station status) under an advisory lock; also replays stored payloads. |
+| `store.py` | Content-addressed raw bodies, versioned station metadata, compact observations. |
+| `trips.py` | Ridership files from City open data, reloaded only when a year's file changes. |
+| `dashboard_data.py` | Read-only queries for the Streamlit dashboard. |
+| `schema.sql` | Frozen baseline schema for Bike Share tables. |
+
+**Forecasts and learning**
+
+| Module | What it does |
+|---|---|
+| `forecast.py` | The project's own subway arrival times: learns how far the TTC's countdowns were off and corrects them; graded nightly. |
+| `forecast_surface.py` | The same method for buses and streetcars, using measured stop passages. |
+| `forecast_motion.py` | Tunes how vehicles move on the map by replaying the previous day against measured street speeds. |
+| `normal_service.py` | Learns what normal service looks like from history and flags service running outside it. |
+| `traffic.py` | Street speeds from bus and streetcar movement, in 15-minute bins with a usual value per day type and hour. |
+| `bike_forecast.py` | Typical bikes and docks available at each station by hour. |
+
+**Other transit sources**
+
+| Module | What it does |
+|---|---|
+| `agencies.py` | Brampton Transit, MiWay and York Region Transit: static schedules and the 15-second position collector. |
+| `regional.py` | GO Transit static schedule: lines, stations, track shapes, timetable positions. |
+| `regional_live.py` | Live GO train positions from Metrolinx GTFS-Realtime (needs a key). |
+| `planner.py` | Downloads OpenTripPlanner inputs daily and writes its configuration. |
+| `places.py`, `place_index.py` | The address and place search used by the trip planner; `place_index.py` builds `places.sqlite`. |
+
+**Map data**
+
+| Module | What it does |
+|---|---|
+| `maptiles.py` | Cuts the Toronto basemap (PMTiles) from Protomaps' daily OpenStreetMap build. |
+| `osm_layers.py` | Subway entrances, parking and bike parking from an OpenStreetMap extract. |
+| `bike_lanes.py` | The City's cycling network as GeoJSON. |
+
+**City and other open data** (each loaded by a `*-refresh` command)
+
+| Module | What it does |
+|---|---|
+| `open_data.py` | Shared reader for the City of Toronto CKAN portal and load logging. |
+| `roads.py`, `road_routes.py` | Road restrictions and closures, and the bus and streetcar routes each one lies on. |
+| `fire.py` | Toronto Fire Services active incidents, placed by intersection. Site-only. |
+| `ontario511.py` | Ontario 511 road events (needs a key; not yet run against a real response). |
+| `cameras.py` | Traffic camera locations and image URLs (images proxied by the web process). |
+| `collisions.py`, `safety.py` | Killed-or-seriously-injured collisions and neighbourhood crime rates from Toronto Police Service. |
+| `neighbourhood.py` | City wards and 311 service requests, for "My street" and the findings. |
+| `events.py`, `ticketmaster.py` | City festivals and events; Ticketmaster concerts, games and shows (site-only). |
+| `food_inspections.py`, `food_licences.py`, `food_notable.py` | DineSafe inspections, food business licences, and notable places from Wikidata. |
+| `waste.py` | Curbside collection areas and pickup days. |
+| `recreation.py`, `beaches.py`, `patios.py` | Drop-in skating and swimming, beach water quality, CaféTO patios. |
+| `weather.py`, `weather_now.py`, `weather_brief.py`, `air_quality.py` | Hourly observations, current conditions and radar, the plain-language brief, and the Air Quality Health Index. |
+| `findings.py` | Puts sources side by side (transit with weather, events, roads, Bike Share) to produce the Findings page. |
+
+**`src/transit/migrations`**
+
+`0001` to `0045` numbered SQL files plus a `README.md`. Each file is one schema change, applied
+once and in order by `transit init-db` and recorded in `ops.schema_migrations`. File names say what
+they add, for example `0019_unlogged_current_state.sql`, `0034_site_checks_and_push.sql`,
+`0042_forecast.sql`, `0045_normal_service.sql`.
+
+### 13.3 `src/transit/web`: the API and the site
+
+| Module | What it does |
+|---|---|
+| `app.py` | The FastAPI application: all routes, in-memory caches, gzip, rate limiting, security headers. |
+| `queries.py` | Read-only SQL behind the subway, status, alerts and reliability endpoints. |
+| `surface.py` | Bus and streetcar network, live vehicles and stop predictions. |
+| `agencies.py`, `regional.py` | Neighbouring agencies and GO trains, in the same shapes as the TTC responses. |
+| `access.py` | Station entrances, bike parking and elevator outages. |
+| `planner.py`, `ontime.py` | Proxy to OpenTripPlanner, and how much earlier to leave to arrive on time 9 times in 10. |
+| `pipeline.py` | Pipeline health read from the `ops` tables, shared by the public page and `alerts`. |
+| `report.py`, `report_card.py`, `replay.py`, `wrapped.py` | The reliability report, the monthly report card, the day replay of one line, and the year summary. |
+| `agenda.py` | The Events page: City events and Ticketmaster together. |
+| `bikes.py` | Bike Share ridership per dock and network-wide. |
+| `closures.py` | Planned subway closures as a calendar feed (`/calendar/closures.ics`). |
+| `badges.py` | Small SVG status badges for other sites. |
+| `api_catalog.py` | The list of public endpoints shown on the Developers page; a test keeps it complete. |
+
+**`src/transit/web/static`: the front end** (served as-is, no build step)
+
+| Path | What it does |
+|---|---|
+| `index.html` | The single page; loads every script with `defer`. |
+| `app.css` | All styles, light and night themes. |
+| `theme.js` | Applies the visitor's light or dark choice before the page draws. |
+| `icons.js` | Line icons drawn on a 24-unit grid, used as inline SVG and map images. |
+| `js/core.js` | Shared helpers (`el`, `api`), the Status page and weather icons. |
+| `js/boot.js` | The hash router, the Explore page and the 20-second refresh loop. |
+| `js/transit-pages.js`, `js/pages.js` | Line, station, reliability, findings, events, data and developer pages. |
+| `js/planner.js` | The trip planner panel. |
+| `js/map-view.js`, `js/map-layers.js`, `js/map-streets.js` | The map: its kinds (Transit, Food, City, Streets, Weather), layers, panels and legend. |
+| `motion.js` | Moves trains and vehicles between refreshes. |
+| `guidance.js` | Step-by-step trip guidance on the map. |
+| `sw.js` | Service worker: shell cache (`SHELL_CACHE`) and offline copies of saved pages. |
+| `manifest.webmanifest`, `icon*.png`, `icon.svg`, `apple-touch-icon.png` | Install-as-app metadata and icons. |
+| `fonts/` | Barlow and Barlow Condensed web fonts with their licence (`OFL.txt`), self-hosted. |
+| `map/fonts/` | Noto Sans glyph ranges used for map labels. |
+| `vendor/maplibre-gl/`, `vendor/pmtiles/` | MapLibre GL JS and the PMTiles protocol, served locally so no CDN is needed. |
+
+### 13.4 `dbt`: analytical models
+
+| Path | What it does |
+|---|---|
+| `dbt_project.yml`, `profiles.yml` | Project settings and the database connection (read from environment variables). |
+| `pyproject.toml`, `uv.lock` | dbt's own locked Python environment, separate from the application's. |
+| `models/sources.yml` | Declares the `normalized` and `ops` tables dbt reads. |
+| `models/staging/` | 8 views (`stg_*`) that clean and join normalized tables: arrivals, platforms, collection gaps, vehicle gaps, surface passages, official delays, weather, station observations. |
+| `models/analytics/` | 22 tables and incremental models: headways, scheduled service, reliability by hour and station, long gaps, delay detection, surface pace and delivery, on-time buffers, closure effects, Bike Share station summaries. `ttc.yml` and `schema.yml` hold their column tests. |
+| `macros/` | `generate_schema_name` (models go to `staging` and `analytics` by name), `time_band`, `ttc_services`. |
+| `tests/` | 11 singular SQL tests: invariants on headways and reliability, uniqueness checks, raw lineage, metadata coverage. |
+
+### 13.5 `tests`
+
+| Path | What it does |
+|---|---|
+| `conftest.py` | Fixtures; the database URL must end in `_test`, and tables are truncated between tests. |
+| `ttc_helpers.py` | Small constructed TTC inputs using real stop IDs and names. |
+| `fixtures/` | Recorded real responses: Bike Share GBFS JSON, a TTC alerts protobuf, an ECCC weather response, each with a README stating its origin. |
+| `test_*.py` (67 files) | One file per module or feature. Names ending in `_integration` need PostgreSQL; `test_motion.py` and `test_pages.py` drive headless Chromium; `test_migrations.py` and `test_readonly_role.py` check the schema and the web role. |
+
+### 13.6 Operations folders
+
+| Path | What it does |
+|---|---|
+| `airflow/dags/` | 21 DAGs, one per scheduled job, each running the same `transit` subcommand as the production scheduler. |
+| `airflow/Dockerfile`, `airflow/healthcheck.py` | The Airflow image and a health check stricter than Airflow's own. |
+| `airflow/tests/test_dag.py` | Imports every DAG in an Airflow environment and checks its schedule and tasks. |
+| `dashboard/app.py` | Streamlit dashboard for Bike Share data; no authentication, so it is reachable only on localhost or through SSH. |
+| `deploy/server-setup.sh` | One-time setup of a fresh Ubuntu server. |
+| `deploy/make_secrets.sh` | Creates the secret files in `./secrets`, moving any value still in `.env`. |
+| `deploy/update.sh` | The release: build images, migrate, rebuild dbt, restart, wait for health. |
+| `deploy/backup.sh` | Daily compressed `pg_dump` with a retention period; restore steps are in its header. |
+| `deploy/Caddyfile` | Reverse proxy with automatic TLS and no access log. |
+| `deploy/fix_sequences.sql` | Repairs table sequences after a restore. |
+| `docker/planner.sh` | Builds the OpenTripPlanner graph when inputs change, then serves it. |
+| `docker/transform.Dockerfile` | Image with dbt for the transform step. |
+| `scripts/page_check.py` | Opens every page of the live site at phone size and reports errors. |
+| `scripts/motion_check.py` | Measures map motion accuracy and smoothness against live data. |
+| `scripts/capture_screenshots.py` | Captures README and docs screenshots and the demo GIF. |
+| `scripts/architecture_diagram.py` | Draws `docs/architecture.svg`. |
+| `scripts/browser_check.py`, `scripts/init_airflow_db.py` | Local dashboard smoke check; creates Airflow's separate metadata database. |
+| `secrets/` | One file per secret (database passwords, API keys, VAPID key). Not in git; mounted as Docker secrets. |
+| `.github/workflows/ci.yml` | Lint, full test suite with PostgreSQL and dbt, dependency audit, Airflow import test, Compose startup test. |
+| `.github/workflows/uptime.yml` | Checks `/health` every 15 minutes and opens an issue when the site is down. |
+| `.github/dependabot.yml` | Weekly dependency update pull requests. |
+
+### 13.7 `docs`
+
+| File | Topic |
+|---|---|
+| `features.md` | Tour of the public site, page by page. |
+| `site.md`, `map.md`, `navigation.md`, `planner.md` | The web service and API, the map and vehicle motion, trip guidance, the trip planner. |
+| `ttc.md`, `source.md`, `reliability.md`, `metrics.md` | TTC collection, the feeds as inspected before parsing, headway and outage definitions, Bike Share metrics. |
+| `bikeshare.md`, `agencies.md`, `regional.md` | Bike Share, neighbouring agencies, GO trains. |
+| `roads.md`, `events.md`, `food.md`, `waste.md`, `recreation.md`, `neighbourhood.md`, `weather.md`, `findings.md` | One file per city data source or feature. |
+| `datasets.md` | The published open-data files. |
+| `alerts.md` | Pipeline alerts, uptime and push notifications. |
+| `deploy.md`, `development.md`, `setup-windows.md`, `airflow.md` | Running the project in production, locally, on Windows, and with Airflow. |
+| `decisions.md` | Design decisions and the measurements behind them. |
+| `demo.md` | A five-minute walkthrough for presenting the project. |
+| `architecture.svg`, `screenshots/` | The README diagram and page screenshots. |
