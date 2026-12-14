@@ -11,6 +11,9 @@ concerts, games and shows, day by day, each with the nearest station to get ther
   away. For Ticketmaster, which has no series ID, that is one name at one venue.
 - The city lists all-day events (installations, exhibits) at midnight; those are marked
   all_day and listed first.
+- Each event has an area: inside Toronto, the City's district (one of its four community
+  council areas, from the ward the event is in); outside, the town or city Ticketmaster
+  gives for the venue, with communities named for the city they are part of.
 - The nearest subway or regional station is found by straight-line distance and walking
   time at 80 m a minute, as in station panels; none is given beyond MAX_WALK_MIN.
 """
@@ -18,6 +21,8 @@ concerts, games and shows, day by day, each with the nearest station to get ther
 import math
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from transit.waste import _inside
 
 TORONTO = ZoneInfo("America/Toronto")
 DAYS = 14
@@ -38,6 +43,60 @@ CATEGORIES = {
     "arts": "Arts & theatre",
     "community": "Festivals & community",
 }
+# The City's community council areas by ward (25-ward model, in force since 2018).
+DISTRICTS = {
+    "Toronto & East York": (4, 9, 10, 11, 12, 13, 14, 19),
+    "North York": (6, 8, 15, 16, 17, 18),
+    "Etobicoke & York": (1, 2, 3, 5, 7),
+    "Scarborough": (20, 21, 22, 23, 24, 25),
+}
+DISTRICT_OF_WARD = {ward: name for name, wards in DISTRICTS.items() for ward in wards}
+TORONTO_AREA = "Toronto"
+TORONTO_NAMES = {"toronto", "north york", "scarborough", "etobicoke", "east york", "york"}
+# Communities that Ticketmaster names in place of the city they belong to.
+PART_OF = {
+    "woodbridge": "Vaughan", "concord": "Vaughan", "maple": "Vaughan", "kleinburg": "Vaughan",
+    "unionville": "Markham", "markham village": "Markham",
+    "oak ridges": "Richmond Hill",
+    "port credit": "Mississauga", "streetsville": "Mississauga", "meadowvale": "Mississauga",
+    "bramalea": "Brampton",
+}  # fmt: skip
+YONGE_LON = -79.4225  # Thornhill lies on both sides of Yonge: Vaughan west, Markham east.
+
+
+def ward_index(conn) -> list[dict]:
+    """Ward outlines for area_of; changes only when the City redraws its wards."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            """SELECT ward, min_lon, min_lat, max_lon, max_lat, rings
+               FROM normalized.city_wards"""
+        )
+    ]
+
+
+def area_of(lat: float | None, lon: float | None, city: str | None, wards: list[dict]) -> str:
+    """The district inside Toronto, otherwise the venue's town or city."""
+    if lat is not None and lon is not None:
+        for w in wards:
+            if (
+                w["min_lon"] <= lon <= w["max_lon"]
+                and w["min_lat"] <= lat <= w["max_lat"]
+                and _inside(lon, lat, w["rings"])
+            ):
+                return DISTRICT_OF_WARD.get(w["ward"], TORONTO_AREA)
+    name = " ".join((city or "").split()).casefold()
+    if not name or name in TORONTO_NAMES:
+        return TORONTO_AREA
+    if name == "thornhill":
+        return "Vaughan" if lon is not None and lon < YONGE_LON else "Markham"
+    return PART_OF.get(name) or " ".join(w[:1].upper() + w[1:] for w in name.split())
+
+
+def in_toronto(area: str) -> bool:
+    return area == TORONTO_AREA or area in DISTRICTS
+
+
 CITY_ARTS = {"Theatre", "Comedy", "Film", "Arts/Exhibits", "Museum", "Dance", "Literary"}
 
 
@@ -126,7 +185,7 @@ def ticketed_rows(conn, first: date, last: date) -> list[dict]:
         dict(r)
         for r in conn.execute(
             """SELECT event_id, name, segment, genre, starts_at, local_date, time_tbd,
-                      status, venue, address, lat, lon, url, sessions
+                      status, venue, address, city, lat, lon, url, sessions
                FROM normalized.ticketed_events
                WHERE local_date BETWEEN %s AND %s AND status <> 'cancelled'
                ORDER BY local_date, starts_at NULLS LAST, name""",
@@ -135,8 +194,15 @@ def ticketed_rows(conn, first: date, last: date) -> list[dict]:
     ]
 
 
-def build(city: list[dict], ticketed: list[dict], stations: list[dict], days: list[date]) -> dict:
+def build(
+    city: list[dict],
+    ticketed: list[dict],
+    stations: list[dict],
+    days: list[date],
+    wards: list[dict] | None = None,
+) -> dict:
     """The agenda payload: the window's days and every event occurrence in it."""
+    wards = wards or []
     city_days: dict[str, set] = {}
     for r in city:
         city_days.setdefault(r["event_id"], set()).add(r["starts_at"].astimezone(TORONTO).date())
@@ -152,6 +218,15 @@ def build(city: list[dict], ticketed: list[dict], stations: list[dict], days: li
         if key not in near:
             near[key] = nearest_station(lat, lon, stations)
         return near[key]
+
+    places: dict[tuple, str] = {}
+
+    def area(lat, lon, town):
+        # Venues repeat across days, so each place is looked up once.
+        key = (lat, lon, town)
+        if key not in places:
+            places[key] = area_of(lat, lon, town, wards)
+        return places[key]
 
     for r in city:
         local = r["starts_at"].astimezone(TORONTO)
@@ -177,6 +252,8 @@ def build(city: list[dict], ticketed: list[dict], stations: list[dict], days: li
                 "ongoing": len(city_days[r["event_id"]]) >= ONGOING_DAYS,
                 "sessions": 1,
                 "station": station(r["lat"], r["lon"]),
+                # The City's calendar lists events in Toronto only.
+                "area": area(r["lat"], r["lon"], TORONTO_AREA),
             }
         )
     for r in ticketed:
@@ -202,14 +279,18 @@ def build(city: list[dict], ticketed: list[dict], stations: list[dict], days: li
                 "ongoing": len(ticketed_days[(r["name"].casefold(), r["venue"])]) >= ONGOING_DAYS,
                 "sessions": r.get("sessions", 1),
                 "station": station(r["lat"], r["lon"]),
+                "area": area(r["lat"], r["lon"], r.get("city")),
             }
         )
+    for e in events:
+        e["in_toronto"] = in_toronto(e["area"])
     events.sort(
         key=lambda e: (e["date"], not e["all_day"], e["time_tbd"], e["starts_at"] or "", e["name"])
     )
     return {
         "days": [d.isoformat() for d in days],
         "categories": CATEGORIES,
+        "districts": list(DISTRICTS),
         "events": events,
         "sources": {"ticketmaster": bool(ticketed)},
     }

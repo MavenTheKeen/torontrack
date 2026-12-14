@@ -291,6 +291,37 @@ function restoreState(state) {
 const EVENT_FILTERS = [["all", "All"], ["evening", "Evening"], ["near", "Near me"], ["free", "Free"], ["concerts", "Concerts"], ["sports", "Sports"], ["arts", "Arts & theatre"], ["community", "Festivals & community"]];
 // near: the visitor's [lon, lat], asked for only when they press Near me, never stored.
 const eventsState = { filter: "all", near: null, nearError: null };
+// Area filter (transit.web.agenda.area_of): "all", "toronto", a Toronto district or a town;
+// remembered in this browser only.
+const EVENTS_AREA_KEY = "torontrack-events-area";
+
+function eventsArea() {
+  try { return localStorage.getItem(EVENTS_AREA_KEY) || "all"; } catch { return "all"; }
+}
+
+function inArea(e, area) {
+  if (area === "all") return true;
+  if (area === "toronto") return e.in_toronto === true;
+  return e.area === area;
+}
+
+// Options for the Area menu: everywhere, all of Toronto and its districts, then each other
+// town with events, busiest first. A remembered area with no events stays listed.
+function areaOptions(events, districts, chosen) {
+  const counts = new Map();
+  for (const e of events) if (e.area) counts.set(e.area, (counts.get(e.area) || 0) + 1);
+  const label = (name) => `${name} (${numberFmt.format(counts.get(name) || 0)})`;
+  const toronto = events.filter((e) => e.in_toronto).length;
+  const towns = [...counts.keys()].filter((a) => a !== "Toronto" && !districts.includes(a))
+    .sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b));
+  if (!["all", "toronto", ...districts, ...towns].includes(chosen)) towns.push(chosen);
+  return [
+    ["all", `All areas (${numberFmt.format(events.length)})`],
+    ["toronto", `All of Toronto (${numberFmt.format(toronto)})`],
+    ...districts.filter((d) => counts.has(d) || d === chosen).map((d) => [d, `\u2003${label(d)}`]),
+    ...towns.map((t) => [t, label(t)]),
+  ];
+}
 const EVENT_NEAR_M = 3000;
 const eventHourFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "numeric", hourCycle: "h23" });
 const agendaDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
@@ -709,6 +740,8 @@ async function renderEvents(dayParam) {
   const day = days.includes(dayParam) ? dayParam : days[0];
   const f = eventsState.filter === "near" && !eventsState.near ? "all" : eventsState.filter;
   const near = f === "near" ? eventsState.near : null;
+  const area = eventsArea();
+  const districts = data.districts || [];
   const [home, lineData] = await Promise.all([
     api(`/api/last-trains?day=${day}`).catch(() => null),
     day === days[0] ? api("/api/lines").catch(() => null) : null,
@@ -722,6 +755,7 @@ async function renderEvents(dayParam) {
     lineStatus: lineData ? new Map(lineData.lines.map((l) => [l.id, l.status])) : null,
   };
   const keep = (e) => {
+    if (!inArea(e, area)) return false;
     if (f === "all") return true;
     if (f === "free") return e.free === true;
     if (f === "evening") return isEvening(e);
@@ -745,7 +779,11 @@ async function renderEvents(dayParam) {
     "div",
     { class: "events-page" },
     el("h1", {}, "Events"),
-    el("p", { class: "muted" }, "What's on in Toronto over the next two weeks, and the station to get there."),
+    el("p", { class: "muted" }, "What's on in Toronto and nearby over the next two weeks, and the station to get there."),
+    el("label", { class: "select-row event-area" },
+      el("span", {}, "Area"),
+      el("select", { "data-event-area": "1" }, areaOptions(data.events, districts, area).map(([value, text]) =>
+        el("option", { value, selected: value === area ? "" : null }, text)))),
     el(
       "div",
       { class: "event-filters", role: "group", "aria-label": "Show" },
@@ -774,7 +812,7 @@ async function renderEvents(dayParam) {
     majorCount ? el("p", { class: "muted small" }, `${plural(majorCount, "event", "events")} at a major venue: stations nearby will be busy.`) : null,
     timed.length
       ? el("ol", { class: "agenda" }, timed.map((e) => agendaItem(e, ctx)))
-      : el("p", { class: "muted" }, f === "all" ? "Nothing listed for this day yet." : "Nothing of this kind listed for this day."),
+      : el("p", { class: "muted" }, f === "all" && area === "all" ? "Nothing listed for this day yet." : "Nothing of this kind listed for this day."),
     ongoing.length
       ? el(
           "details",
@@ -791,6 +829,12 @@ async function renderEvents(dayParam) {
       " Walking times are straight-line estimates. Last trains are from the TTC timetable.",
     ),
   );
+  page.addEventListener("change", (event) => {
+    const select = event.target.closest("[data-event-area]");
+    if (!select) return;
+    try { localStorage.setItem(EVENTS_AREA_KEY, select.value); } catch { /* Private mode: the choice lasts this visit. */ }
+    route({ refresh: true });
+  });
   page.addEventListener("click", (event) => {
     const ics = event.target.closest("[data-event-ics]");
     if (ics) {

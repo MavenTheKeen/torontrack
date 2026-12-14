@@ -57,7 +57,7 @@ refresh is recorded as `skipped`.
 
 `transit ticketed-events-refresh` runs every 6 hours (`ticketed_events` Airflow DAG):
 
-- It requests each of the next 14 days separately (events within 30 km of City Hall,
+- It requests each of the next 14 days separately (events within 40 km of City Hall,
   from Toronto's midnight to the next), following pages; about 56 requests a day of the
   5,000 allowed. The key travels only in the request URL, and errors never include it.
 - Ticketmaster lists parking passes, suites, season passes, venue tours and add-ons as
@@ -97,6 +97,14 @@ the chosen day in time order. `#/events/2026-10-17` opens a given day.
   only free events, only evening events (starting at 5 p.m. or later), or events within
   3 km of the visitor. **Near me** asks the browser for a location when pressed, sorts the
   day by distance, and keeps the location on the device.
+- **Areas:** an **Area** menu shows all areas, all of Toronto, one of Toronto's four
+  districts (the City's community council areas: Toronto & East York, North York,
+  Etobicoke & York, Scarborough), or one town nearby such as Markham, Richmond Hill,
+  Vaughan or Mississauga. A Toronto event's district comes from the ward it is in
+  (`normalized.city_wards`); outside Toronto, the area is the town Ticketmaster gives for
+  the venue, with communities such as Unionville or Woodbridge counted in their city and
+  Thornhill split at Yonge Street. The City's calendar covers Toronto only, so towns
+  nearby list Ticketmaster events alone. The choice is kept in this browser only.
 - **Major venues:** Scotiabank Arena, Rogers Centre, BMO Field, Budweiser Stage and
   Coca-Cola Coliseum. Their events are highlighted with a note that the nearest station
   will be busy before the start and when the event ends.

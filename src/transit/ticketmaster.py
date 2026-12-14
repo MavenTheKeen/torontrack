@@ -40,7 +40,7 @@ TORONTO = ZoneInfo("America/Toronto")
 HOST = "app.ticketmaster.com"
 URL = f"https://{HOST}/discovery/v2/events.json"
 CENTRE = (43.6532, -79.3832)  # Toronto City Hall.
-RADIUS_KM = 30
+RADIUS_KM = 40  # Reaches Markham, Richmond Hill, Vaughan, Brampton, Mississauga and Pickering.
 DAYS = 14
 PAGE_SIZE = 200
 MAX_PAGES = 5  # 1,000 results: the API's limit per query.
@@ -134,6 +134,7 @@ def parse_event(event: dict, day: date | None = None) -> tuple[dict | None, str 
         "venue_id": venue.get("id"),
         "venue": " ".join((venue.get("name") or "").split()) or None,
         "address": ((venue.get("address") or {}).get("line1") or "").strip() or None,
+        "city": " ".join(((venue.get("city") or {}).get("name") or "").split()) or None,
         "lat": round(lat, 6),
         "lon": round(lon, 6),
         "url": url if isinstance(url, str) and url.startswith("https://") else None,
@@ -207,7 +208,7 @@ def read(
 
 COLUMNS = (
     "event_id", "name", "segment", "genre", "starts_at", "local_date", "time_tbd", "status",
-    "venue_id", "venue", "address", "lat", "lon", "url", "sessions",
+    "venue_id", "venue", "address", "city", "lat", "lon", "url", "sessions",
 )  # fmt: skip
 
 

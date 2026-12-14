@@ -39,6 +39,7 @@ def tm_event(event_id, name, *, when="2026-10-17T23:00:00Z", local_date="2026-10
                     "name": venue,
                     "id": venue_id,
                     "address": {"line1": "40 Bay St."},
+                    "city": {"name": "Toronto"},
                     "location": {"longitude": lon, "latitude": lat},
                 }
             ]
@@ -70,6 +71,7 @@ def test_events_are_parsed_and_add_ons_and_cancellations_skipped():
     assert row["starts_at"] == datetime(2026, 10, 17, 23, tzinfo=UTC)
     assert row["local_date"] == date(2026, 10, 17) and row["time_tbd"] is False
     assert (row["segment"], row["venue"], row["lat"]) == ("Sports", "Scotiabank Arena", 43.6435)
+    assert row["city"] == "Toronto"
     assert row["url"] == "https://www.ticketmaster.ca/event/G1"
     skipped = [
         tm_event("P1", "Raptors vs. Bulls - Parking"),

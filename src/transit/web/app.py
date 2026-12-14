@@ -1339,6 +1339,8 @@ def create_app(
                 agenda.ticketed_rows(conn, days[0], days[-1]),
                 stations,
                 days,
+                # Ward outlines change only when the City redraws its wards.
+                slow.get("ward-index", lambda: agenda.ward_index(conn)),
             )
 
         return cached("agenda", build, AGENDA_ATTRIBUTION)

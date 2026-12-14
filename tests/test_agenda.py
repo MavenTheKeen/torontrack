@@ -113,3 +113,42 @@ def test_a_ticketed_attraction_on_most_days_is_ongoing():
     ]
     events = agenda.build([], rows, STATIONS, days)["events"]
     assert all(e["ongoing"] for e in events) and events[0]["sessions"] == 9
+
+
+# A square ward around downtown, so a point inside is ward 10 (Spadina-Fort York).
+DOWNTOWN = [[-79.40, 43.63], [-79.37, 43.63], [-79.37, 43.66], [-79.40, 43.66], [-79.40, 43.63]]
+WARDS = [
+    {"ward": 10, "min_lon": -79.40, "min_lat": 43.63, "max_lon": -79.37, "max_lat": 43.66,
+     "rings": [DOWNTOWN]},
+]  # fmt: skip
+
+
+def test_areas_are_toronto_districts_by_ward_or_the_town_ticketmaster_names():
+    assert agenda.area_of(43.6435, -79.3791, "Toronto", WARDS) == "Toronto & East York"
+    # Outside every ward, a Toronto address is still Toronto, without a district.
+    assert agenda.area_of(43.78, -79.23, "Scarborough", WARDS) == "Toronto"
+    assert agenda.area_of(43.86, -79.31, "markham", WARDS) == "Markham"
+    assert agenda.area_of(43.87, -79.44, "Richmond  Hill", WARDS) == "Richmond Hill"
+    assert agenda.area_of(43.79, -79.55, "Woodbridge", WARDS) == "Vaughan"
+    assert agenda.area_of(43.81, -79.45, "Thornhill", WARDS) == "Vaughan"  # West of Yonge.
+    assert agenda.area_of(43.81, -79.40, "Thornhill", WARDS) == "Markham"
+    assert agenda.area_of(43.59, -79.64, None, WARDS) == "Toronto"  # No town given.
+    assert agenda.in_toronto("North York") and agenda.in_toronto("Toronto")
+    assert not agenda.in_toronto("Markham")
+    every_ward = {w for wards in agenda.DISTRICTS.values() for w in wards}
+    assert every_ward == set(range(1, 26))
+
+
+def test_build_gives_each_event_its_area():
+    days = agenda.window(datetime(2026, 10, 15, 16, tzinfo=UTC))
+    show = {
+        "event_id": "S1", "name": "Comedy Night", "segment": "Arts & Theatre", "genre": "Comedy",
+        "starts_at": datetime(2026, 10, 16, 23, tzinfo=UTC), "local_date": date(2026, 10, 16),
+        "time_tbd": False, "status": "onsale", "venue": "Flato Markham Theatre",
+        "address": None, "city": "Markham", "lat": 43.8597, "lon": -79.3083, "url": None,
+    }  # fmt: skip
+    downtown = {**show, "event_id": "S2", "city": "Toronto", "lat": 43.6435, "lon": -79.3791}
+    body = agenda.build([], [show, downtown], STATIONS, days, WARDS)
+    areas = {e["id"]: (e["area"], e["in_toronto"]) for e in body["events"]}
+    assert areas == {"tm:S1": ("Markham", False), "tm:S2": ("Toronto & East York", True)}
+    assert body["districts"][0] == "Toronto & East York"
