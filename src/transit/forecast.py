@@ -345,8 +345,17 @@ def store_model(
     conn, kind, method, dates, samples, params, overall, live_overall, scores, promote, reason,
     live_row,
 ) -> int:  # fmt: skip
-    """Record a candidate with its test scores; if promoted, retire the live model."""
+    """Record a candidate with its test scores; if promoted, retire the live model.
+
+    The live model is retired first: only one model of a kind may be live at a time
+    (models_one_live), and the check is not deferred."""
     first, last, test_day = dates
+    if promote and live_row:
+        conn.execute(
+            """UPDATE forecast.models SET status = 'retired', retired_at = now()
+               WHERE model_id = %s""",
+            (live_row["model_id"],),
+        )
     model_id = conn.execute(
         """INSERT INTO forecast.models (kind, method, train_from, train_to, test_date,
              samples, params, metrics, status, reason, promoted_at)
@@ -376,12 +385,6 @@ def store_model(
             promote,
         ),
     ).fetchone()["model_id"]
-    if promote and live_row:
-        conn.execute(
-            """UPDATE forecast.models SET status = 'retired', retired_at = now()
-               WHERE model_id = %s""",
-            (live_row["model_id"],),
-        )
     return model_id
 
 

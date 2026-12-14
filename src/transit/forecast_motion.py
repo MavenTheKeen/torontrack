@@ -59,7 +59,7 @@ WITH p AS (
   WINDOW w AS (PARTITION BY vehicle_id ORDER BY passed_at))
 SELECT row_number() OVER () AS step_id, p.pattern_id, p.route_id, p.direction_id,
          a.stop_order AS from_order, b.stop_order AS to_order,
-         extract(epoch FROM p.next_at - p.passed_at) AS actual,
+         extract(epoch FROM p.next_at - p.passed_at)::float8 AS actual,
          b.offset_seconds - a.offset_seconds AS scheduled,
          date_bin('15 minutes', p.passed_at, timestamptz '2000-01-01') AS bin,
          extract(hour FROM p.passed_at AT TIME ZONE 'America/Toronto')::int AS hour,
@@ -158,7 +158,8 @@ def replay(rows) -> dict:
         for w in WEIGHTS:
             s = sums[(r["mode"], w)]
             error = abs(
-                predicted_seconds(r["scheduled"], float(r["pace"]), live_ratio, w) - r["actual"]
+                predicted_seconds(float(r["scheduled"]), float(r["pace"]), live_ratio, w)
+                - float(r["actual"])
             )
             s["n"] += 1
             s["abs"] += error

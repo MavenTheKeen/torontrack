@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -156,6 +157,28 @@ def test_training_promotes_only_a_model_that_beats_the_countdown_on_an_unseen_da
         assert len(record["models"]) == 2
 
 
+def test_a_second_winning_model_retires_the_live_one(settings):
+    # Regression: inserting the new live model before retiring the old one broke the
+    # one-live-model index, so every nightly run after the first rolled back.
+    def promote(conn, live_row):
+        metrics = {"mae": 1.0, "ttc_mae": 2.0}
+        return forecast.store_model(
+            conn, forecast.KIND, forecast.METHOD,
+            (date(2026, 11, 1), date(2026, 12, 1), date(2026, 12, 2)),
+            10, {}, metrics, None, {}, True, "won", live_row,
+        )  # fmt: skip
+
+    with connect(settings.database_url) as conn:
+        with conn.transaction():
+            first = promote(conn, None)
+        with conn.transaction():
+            second = promote(conn, {"model_id": first})
+        rows = conn.execute(
+            "SELECT model_id, status FROM forecast.models ORDER BY model_id"
+        ).fetchall()
+    assert [(r["model_id"], r["status"]) for r in rows] == [(first, "retired"), (second, "live")]
+
+
 # Buses and streetcars (transit.forecast_surface).
 
 
@@ -267,6 +290,12 @@ def test_the_live_ratio_needs_enough_of_both_speeds_and_is_capped():
     assert forecast_motion.ratio(500, 100, 1, 1000, 100, 100) is None  # Too few live steps.
     assert forecast_motion.ratio(500, 100, 10, 1000, 100, 5) is None  # No usual yet.
     assert forecast_motion.ratio(50, 100, 10, 1000, 100, 100) == forecast_motion.RATIO_LIMITS[0]
+
+
+def test_replay_accepts_the_decimal_seconds_postgresql_returns():
+    # Regression: extract(epoch ...) is numeric, so the nightly run failed on Decimal - float.
+    sums = forecast_motion.replay([step(actual=Decimal("200.5"), scheduled=Decimal(100))])
+    assert sums[("bus", 0.0)]["abs"] == pytest.approx(100.5)
 
 
 def test_replay_finds_the_weight_that_follows_slow_streets():
