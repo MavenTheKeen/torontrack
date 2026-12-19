@@ -100,6 +100,18 @@ def pattern_index(conn, version: str) -> dict[str, list[dict]]:
         return routes
 
 
+def measured_stop_ids(conn, version: str) -> list[str]:
+    """Every stop where some pattern's passages are measured."""
+    routes = pattern_index(conn, version)
+    with _index_lock:
+        if _index.get("measured_for") is not routes:
+            _index["measured"] = sorted(
+                {p["stops"][i] for ps in routes.values() for p in ps for i in p["measured"]}
+            )
+            _index["measured_for"] = routes
+        return _index["measured"]
+
+
 def index_rows(rows, streets: dict | None = None) -> dict[str, list[dict]]:
     """{route: [pattern]} from rows of one pattern stop each, in stop order: pattern_id,
     route_id, direction_id, towards, trips, stop_id, offset_seconds, lat and lon.

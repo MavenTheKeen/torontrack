@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 from transit import forecast_surface, locks
 from transit.bikeshare.parsing import FeedValidationError
-from transit.ttc import realtime
+from transit.ttc import matching, realtime
 from transit.ttc.sources import LIGHT_RAIL_LINES
 
 EVENT_LOCK_ID = locks.TTC_EVENT_MATCHING
@@ -435,7 +435,9 @@ def _normalize_surface_trips(conn, raw, snapshot):
         ):
             for row in rows:
                 copy.write_row(row)
-        forecast_surface.record(conn, raw["feed_timestamp"])
+        version = raw["feed_version"] or active_feed_version(conn)
+        stops = matching.measured_stop_ids(conn, version) if version else None
+        forecast_surface.record(conn, raw["feed_timestamp"], stops or None)
     return len(rows), issues
 
 

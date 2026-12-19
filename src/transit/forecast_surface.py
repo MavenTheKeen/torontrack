@@ -37,13 +37,16 @@ LEVELS = forecast.LEVELS[:3]  # All routes; route and direction; time of day.
 
 # The first time each vehicle was 10, 5 and 2 minutes from each stop: run after every
 # surface trip update. A vehicle passes the same stop again only after a round trip, so a
-# countdown within 30 minutes of an earlier one at the same stop is the same visit.
+# countdown within 30 minutes of an earlier one at the same stop is the same visit. Only
+# stops where passages are measured (transit.ttc.matching.measured_stops) are kept: a
+# countdown elsewhere can never be paired, and those were nine rows in ten.
 RECORD_SQL = """
     INSERT INTO normalized.ttc_surface_countdowns (vehicle_id, stop_id, route_id, lead, said)
     SELECT p.vehicle_id, p.stop_id, p.route_id, l.lead, p.predicted_arrival
     FROM normalized.ttc_surface_predictions p
     CROSS JOIN (VALUES (2), (5), (10)) AS l (lead)
     WHERE p.vehicle_id IS NOT NULL
+      AND (%(stops)s::text[] IS NULL OR p.stop_id = ANY(%(stops)s::text[]))
       AND p.predicted_arrival > %(at)s + make_interval(mins => l.lead - 1)
       AND p.predicted_arrival <= %(at)s + make_interval(mins => l.lead)
       AND NOT EXISTS (
@@ -53,9 +56,10 @@ RECORD_SQL = """
 """
 
 
-def record(conn, at: datetime) -> int:
-    """Keep the countdowns of the surface predictions just written, as of feed time `at`."""
-    return conn.execute(RECORD_SQL, {"at": at}).rowcount
+def record(conn, at: datetime, stops: list[str] | None = None) -> int:
+    """Keep the countdowns of the surface predictions just written, as of feed time `at`,
+    at `stops` only when given."""
+    return conn.execute(RECORD_SQL, {"at": at, "stops": stops}).rowcount
 
 
 def day_bounds(day: date) -> tuple[datetime, datetime]:
