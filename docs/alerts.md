@@ -76,6 +76,17 @@ kind of day over the previous four weeks, with at least six gaps measured today.
 morning when every line is running as usual sends nothing. The figures come from
 `analytics.ttc_headway_reliability_hourly`, rebuilt every 15 minutes.
 
+### Unusual gaps
+
+Each check also reads the site's `/api/unusual`: the live gaps between trains that are
+longer than 98% of the gaps measured on that line, direction, kind of day and hour over the
+last 28 service days, and at least two minutes over the timetable (`transit.normal_service`).
+For a line with such a gap, its subscribers get one notification naming the longest gap,
+where it is and what is rare for the hour. Nothing is sent while TTC has a service alert up
+for the line, since its status change was announced already, and a line is announced at
+most once an hour (`push.unusual_sent`). The sender needs `SITE_URL`, as the availability
+check does.
+
 ## Records
 
 `ops.alert_state` holds each component's current status, when it began and what the last

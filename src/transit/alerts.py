@@ -180,7 +180,7 @@ def extras(database_url: str, client: httpx.Client, site_url, push_key, now: dat
     if push_key:
         try:
             with connect(database_url) as conn:
-                result = push.run_once(conn, client, push_key, now)
+                result = push.run_once(conn, client, push_key, now, site_url)
             if result["sent"]:
                 _log({"notifications_sent": result["sent"]})
         except Exception as exc:

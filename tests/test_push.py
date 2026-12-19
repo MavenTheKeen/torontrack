@@ -243,3 +243,21 @@ def test_commute_check_reports_only_lines_doing_worse_once_a_weekday(settings, m
         conn.commit()
         cleared = client.post("/api/push", json={"endpoint": ENDPOINT, "commute": ""}).json()
         assert cleared["commute"] is None
+
+
+def test_an_unusual_gap_is_announced_once_an_hour_and_not_over_a_ttc_alert():
+    now = datetime(2026, 12, 19, 14, 0, tzinfo=UTC)
+    gap = {"line": "1", "towards": "Finch", "behind": "Union", "ahead": "King",
+           "seconds": 545, "rare_seconds": 330}  # fmt: skip
+    report = {"subway": [gap, {**gap, "seconds": 400}, {**gap, "line": "2", "towards": None}]}
+    messages = push.unusual_messages(report, {}, {}, now)
+    assert [m["line"] for m in messages] == ["1", "2"]
+    assert messages[0]["body"].startswith("No train for about 9 min towards Finch, between Union")
+    assert "98% of gaps are under 6 min" in messages[0]["body"]
+    assert messages[0]["tag"] == "unusual-1" and messages[0]["url"] == "/#/line/1"
+    # Not again within the hour; not while TTC has an alert up for the line.
+    held = push.unusual_messages(report, {"2": {}}, {"1": now - timedelta(minutes=30)}, now)
+    assert held == []
+    later = push.unusual_messages(report, {}, {"1": now - timedelta(minutes=61)}, now)
+    assert [m["line"] for m in later] == ["1", "2"]
+    assert push.unusual_messages({}, {}, {}, now) == []

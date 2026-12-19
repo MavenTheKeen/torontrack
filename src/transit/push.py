@@ -343,8 +343,72 @@ def _deliver(conn, client, key, subscription: dict, message: dict) -> bool:
     return status in (200, 201, 202)
 
 
-def run_once(conn, client: httpx.Client, key, now: datetime) -> dict:
-    """One round: publish the public key, confirm new subscriptions, announce changes."""
+# Unusual gaps. A subway line whose live gap between trains is longer than nearly all gaps
+# measured at this hour (transit.normal_service, through the site's /api/unusual) is
+# announced to its subscribers before TTC posts anything: not while TTC has an alert up
+# for the line (that was announced already), and at most once per UNUSUAL_COOLDOWN.
+UNUSUAL_COOLDOWN = timedelta(hours=1)
+
+
+def unusual_messages(report: dict, alerts: dict, last_sent: dict, now: datetime) -> list[dict]:
+    """A message per line with an unusual gap, its longest, unless held back."""
+    longest: dict[str, dict] = {}
+    for gap in report.get("subway") or []:
+        line = gap["line"]
+        if line not in longest or gap["seconds"] > longest[line]["seconds"]:
+            longest[line] = gap
+    messages = []
+    for line, gap in sorted(longest.items()):
+        if line in alerts:
+            continue
+        if line in last_sent and now - last_sent[line] < UNUSUAL_COOLDOWN:
+            continue
+        minutes = round(gap["seconds"] / 60)
+        towards = f" towards {gap['towards']}" if gap.get("towards") else ""
+        messages.append(
+            {
+                "line": line,
+                "title": f"Line {line}: long gap between trains",
+                "body": f"No train for about {minutes} min{towards}, between {gap['behind']} "
+                f"and {gap['ahead']}. At this hour, 98% of gaps are under "
+                f"{max(1, round(gap['rare_seconds'] / 60))} min. TTC has not posted an alert.",
+                "url": f"/#/line/{line}",
+                "tag": f"unusual-{line}",
+            }
+        )
+    return messages
+
+
+def unusual_checks(conn, client: httpx.Client, key, site_url: str, now: datetime) -> int:
+    """Announce lines running outside their normal; returns notifications sent."""
+    try:
+        response = client.get(f"{site_url.rstrip('/')}/api/unusual", timeout=10)
+        response.raise_for_status()
+        report = response.json()
+    except (httpx.HTTPError, ValueError):
+        return 0
+    last_sent = {
+        r["line"]: r["sent_at"]
+        for r in conn.execute("SELECT line, sent_at FROM push.unusual_sent").fetchall()
+    }
+    sent = 0
+    for message in unusual_messages(report, line_states(conn, now) or {}, last_sent, now):
+        line = message.pop("line")
+        conn.execute(
+            """INSERT INTO push.unusual_sent (line, sent_at) VALUES (%s, %s)
+               ON CONFLICT (line) DO UPDATE SET sent_at = excluded.sent_at""",
+            (line, now),
+        )
+        for subscription in conn.execute(
+            "SELECT endpoint, p256dh, auth FROM push.subscriptions WHERE %s = ANY(lines)", (line,)
+        ).fetchall():
+            sent += _deliver(conn, client, key, subscription, message)
+    return sent
+
+
+def run_once(conn, client: httpx.Client, key, now: datetime, site_url: str | None = None) -> dict:
+    """One round: publish the public key, confirm new subscriptions, announce changes and,
+    with the site's address, unusual gaps."""
     conn.execute(
         """INSERT INTO push.config (name, value) VALUES ('public_key', %s)
            ON CONFLICT (name) DO UPDATE SET value = excluded.value""",
@@ -358,9 +422,11 @@ def run_once(conn, client: httpx.Client, key, now: datetime) -> dict:
         lines = ", ".join(subscription["lines"])
         message = {
             "title": "Notifications are on",
-            "body": f"You will hear when the status of Line {lines} changes."
+            "body": f"You will hear when the status of Line {lines} changes, or when its "
+            "trains are much further apart than usual."
             if len(subscription["lines"]) == 1
-            else f"You will hear when the status of Lines {lines} changes.",
+            else f"You will hear when the status of Lines {lines} changes, or when their "
+            "trains are much further apart than usual.",
             "url": "/#/",
             "tag": "welcome",
         }
@@ -376,4 +442,6 @@ def run_once(conn, client: httpx.Client, key, now: datetime) -> dict:
         ).fetchall():
             sent += _deliver(conn, client, key, subscription, message)
     sent += commute_checks(conn, client, key, now)
+    if site_url:
+        sent += unusual_checks(conn, client, key, site_url, now)
     return {"sent": sent}
