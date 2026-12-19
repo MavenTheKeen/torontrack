@@ -18,7 +18,7 @@ from transit import locks
 from transit.bikeshare.parsing import FeedValidationError
 from transit.db import connect
 from transit.http import FeedClient, FetchError
-from transit.ttc import passages, static_gtfs, store, surface
+from transit.ttc import passages, static_gtfs, store, surface, surface_shapes
 from transit.ttc.sources import (
     LIGHT_RAIL_LINES,
     REALTIME_FEEDS,
@@ -76,6 +76,9 @@ def refresh_static(database_url: str, client: FeedClient, url: str = STATIC_GTFS
                     result["surface_trips"] = surface.load_trips(conn, network, feed.feed_version)
             if removed := surface.remove_routes(conn, feed.feed_version, LIGHT_RAIL_LINES):
                 result["surface_removed"] = removed
+            # The streets each pattern runs along, also for a version loaded before.
+            if not surface_shapes.stored(conn, feed.feed_version):
+                result["surface_shapes"] = surface_shapes.load(conn, payload, feed.feed_version)
         except Exception as exc:
             result = {"status": "failed", "feed_version": None, "error": _safe_error(exc)}
         conn.execute(

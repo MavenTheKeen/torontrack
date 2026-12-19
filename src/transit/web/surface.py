@@ -173,16 +173,24 @@ def typical_pace(conn, version: str) -> dict[tuple, float]:
 
 def patterns(conn, version: str) -> dict:
     """Every pattern vehicles are matched to, as [lon, lat, timetable seconds] per stop, so
-    the browser can move a vehicle along its route between position reports."""
+    the browser can move a vehicle along its route between position reports; and, where
+    known, the streets it runs along as [lon, lat, fractional stop index] points."""
+    index = [p for ps in pattern_index(conn, version).values() for p in ps]
     return {
         "patterns": {
             p["pattern_id"]: [
                 [round(x / M_PER_DEG_LON, 5), round(y / M_PER_DEG_LAT, 5), offset]
                 for (x, y), offset in zip(p["xy"], p["offsets"], strict=True)
             ]
-            for ps in pattern_index(conn, version).values()
-            for p in ps
-        }
+            for p in index
+        },
+        "streets": {
+            p["pattern_id"]: [
+                [round(lon, 5), round(lat, 5), round(pos, 3)] for lat, lon, pos in p["path"]
+            ]
+            for p in index
+            if p.get("path")
+        },
     }
 
 

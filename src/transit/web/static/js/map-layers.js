@@ -825,7 +825,8 @@ function loadShownLayers(view) {
     // stay at their last reported positions.
     api("/api/patterns").then((data) => {
       if (activeMap !== view) return;
-      view.patterns = new Map(Object.entries(data.patterns).map(([id, points]) => [Number(id), preparePattern(points)]));
+      const streets = data.streets || {};
+      view.patterns = new Map(Object.entries(data.patterns).map(([id, points]) => [Number(id), preparePattern(points, streets[id])]));
       moveVehicles(view);
     }).catch(() => { /* Vehicles stay at their reported positions. */ });
   }

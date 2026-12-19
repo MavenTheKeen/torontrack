@@ -174,3 +174,17 @@ def test_vehicles_are_hidden_and_not_moved_when_zoomed_out(page):
     )
     assert shown == [[False, False], [True, True], [True, True], [False, True]]
     assert page.evaluate("TRAIN_ICON_ZOOM") == 12.5
+
+
+def test_a_bus_follows_the_bend_in_its_street_between_stops(page):
+    # The street from stop 1 to stop 2 runs east first, then north: an L, not the straight
+    # line between the stops. Half way along the leg is the corner.
+    streets = [[-79.4, 43.650, 0], [-79.398, 43.650, 0.5], [-79.398, 43.652, 1], [-79.4, 43.654, 2]]
+    at = page.evaluate(
+        "([v, pattern, streets, t]) => vehiclePlace(v, preparePattern(pattern, streets), t)",
+        [vehicle(lon=-79.4, lat=43.650, position=0), PATTERN, streets, (T0 + 15) * 1000],
+    )
+    # 15 timetable seconds of 60: a quarter of the leg, half way to the corner, heading east.
+    assert at["coord"][0] == pytest.approx(-79.399, abs=1e-6)
+    assert at["coord"][1] == pytest.approx(43.650, abs=1e-6)
+    assert at["bearing"] == 90

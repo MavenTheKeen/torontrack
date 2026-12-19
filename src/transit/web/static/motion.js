@@ -64,9 +64,41 @@ function trainPosition(train, nowMs) {
 
 // ---- Buses and streetcars --------------------------------------------------------------
 
-// A pattern as sent by /api/patterns ([lon, lat, timetable seconds] per stop), indexed once.
-function preparePattern(points) {
-  return { lon: points.map((p) => p[0]), lat: points.map((p) => p[1]), offset: points.map((p) => p[2]) };
+// A pattern as sent by /api/patterns ([lon, lat, timetable seconds] per stop), indexed once,
+// with the streets it runs along where known ([lon, lat, fractional stop index] points).
+function preparePattern(points, streets) {
+  const pattern = { lon: points.map((p) => p[0]), lat: points.map((p) => p[1]), offset: points.map((p) => p[2]) };
+  if (streets && streets.length > 1) {
+    pattern.street = { lon: streets.map((p) => p[0]), lat: streets.map((p) => p[1]), pos: streets.map((p) => p[2]) };
+  }
+  return pattern;
+}
+
+// The piece of a pattern's line a position falls on: [lon0, lat0, lon1, lat1, fraction].
+// Along its streets where known, else the straight line between its stops.
+function patternPiece(pattern, position) {
+  const s = pattern.street;
+  if (s) {
+    const pos = s.pos;
+    let lo = 0;
+    let hi = pos.length - 1;
+    if (position <= pos[0]) hi = 1;
+    else if (position >= pos[hi]) lo = hi - 1;
+    else {
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (pos[mid] <= position) lo = mid;
+        else hi = mid;
+      }
+    }
+    const span = pos[lo + 1] - pos[lo];
+    const f = span > 0 ? Math.max(0, Math.min(1, (position - pos[lo]) / span)) : 0;
+    return [s.lon[lo], s.lat[lo], s.lon[lo + 1], s.lat[lo + 1], f];
+  }
+  const n = pattern.lon.length;
+  const i = Math.max(0, Math.min(n - 2, Math.floor(position)));
+  const f = Math.max(0, Math.min(1, position - i));
+  return [pattern.lon[i], pattern.lat[i], pattern.lon[i + 1], pattern.lat[i + 1], f];
 }
 
 function offsetAt(pattern, position) {
@@ -86,10 +118,8 @@ function positionAtOffset(pattern, offset) {
 }
 
 function patternPoint(pattern, position) {
-  const n = pattern.lon.length;
-  const i = Math.max(0, Math.min(n - 2, Math.floor(position)));
-  const f = Math.max(0, Math.min(1, position - i));
-  return [pattern.lon[i] + f * (pattern.lon[i + 1] - pattern.lon[i]), pattern.lat[i] + f * (pattern.lat[i + 1] - pattern.lat[i])];
+  const [lon0, lat0, lon1, lat1, f] = patternPiece(pattern, position);
+  return [lon0 + f * (lon1 - lon0), lat0 + f * (lat1 - lat0)];
 }
 
 // Where a vehicle is estimated to be at `nowMs`: { coord, bearing, fade }. `v` has lon, lat,
@@ -104,10 +134,10 @@ function vehiclePlace(v, pattern, nowMs) {
   const ahead = positionAtOffset(pattern, offsetAt(pattern, v.position) + v.pace * moving);
   const to = patternPoint(pattern, ahead);
   const coord = [v.lon + to[0] - from[0], v.lat + to[1] - from[1]];
-  // Heading: along the stretch of route the vehicle is now on.
-  const i = Math.max(0, Math.min(pattern.lon.length - 2, Math.floor(ahead)));
-  const dx = (pattern.lon[i + 1] - pattern.lon[i]) * Math.cos((coord[1] * Math.PI) / 180);
-  const dy = pattern.lat[i + 1] - pattern.lat[i];
+  // Heading: along the stretch of street the vehicle is now on.
+  const [lon0, lat0, lon1, lat1] = patternPiece(pattern, ahead);
+  const dx = (lon1 - lon0) * Math.cos((coord[1] * Math.PI) / 180);
+  const dy = lat1 - lat0;
   const bearing = dx || dy ? Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360) : v.bearing;
   return { coord, bearing, fade };
 }

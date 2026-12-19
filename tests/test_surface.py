@@ -154,6 +154,8 @@ def test_surface_endpoints_place_vehicles_and_estimate_arrivals(client):
     patterns = client.get("/api/patterns").json()["patterns"]
     lon, lat, offset = patterns[str(row["pattern"])][0]
     assert offset == 0 and -80 < lon < -79 and 43 < lat < 44
+    # No street paths are stored for this schedule: vehicles keep straight lines.
+    assert client.get("/api/patterns").json()["streets"] == {}
     # Built once per schedule version: a browser holding it gets a 304, not the body.
     first = client.get("/api/patterns", headers={"Accept-Encoding": "gzip"})
     assert first.headers["content-encoding"] == "gzip"
@@ -236,3 +238,40 @@ def test_bunched_pairs_need_a_long_scheduled_gap_and_skip_terminals():
     assert web_surface.bunched(matched, T0, {("29", 0): 300.0}) == []  # Frequent route
     # 07:00 UTC is 03:00 in Toronto (EDT): hour 27 of the service day before.
     assert web_surface.service_hour(T0.replace(hour=7)) == (T0.date() - timedelta(days=1), 27)
+
+
+def test_stops_are_placed_along_the_street_shape_in_order():
+    from transit.ttc import surface_shapes
+
+    # A loop: out east along y = 0, back west along y = 100. Stop 3 sits where stop 1
+    # does, so it must be placed on the way back, not the way out.
+    shape = [(0, 0), (1000, 0), (1000, 100), (0, 100)]
+    stops = [(0, 10), (1000, 50), (0, 90)]
+    fitted = surface_shapes.fit(stops, shape)
+    positions = [p[2] for p in fitted]
+    assert positions[0] == 0 and positions[-1] == 2
+    assert positions == sorted(positions)
+    # The corner at (1000, 0) lies 1000 m into a 1050 m leg.
+    corner = next(p for p in fitted if p[:2] == (1000, 0))
+    assert corner[2] == pytest.approx(1000 / 1050)
+    # A stop far from every street leaves the pattern on straight lines.
+    assert surface_shapes.fit([(0, 0), (500, 400)], shape) is None
+
+
+def test_a_vehicle_on_a_bending_street_is_matched_along_the_street():
+    # Two stops joined by an L-shaped street: north 400 m, then east 400 m. A bus heading
+    # north 300 m up the first arm is 3/8 of the way along the street; on the straight
+    # line between the stops it would be over 200 m away and not matched at all.
+    lat0, lon0 = 43.70, -79.40
+    north = 400 / matching.M_PER_DEG_LAT
+    east = 400 / matching.M_PER_DEG_LON
+    rows = [
+        {"pattern_id": 1, "route_id": "9", "direction_id": 0, "towards": "East", "trips": 10,
+         "stop_id": s, "offset_seconds": o, "lat": la, "lon": lo}
+        for s, o, la, lo in (("a", 0, lat0, lon0), ("b", 120, lat0 + north, lon0 + east))
+    ]  # fmt: skip
+    streets = {1: [[lat0, lon0, 0.0], [lat0 + north, lon0, 0.5], [lat0 + north, lon0 + east, 1.0]]}
+    bus = (lat0 + 300 / matching.M_PER_DEG_LAT, lon0, 0)
+    assert matching.locate(*bus, matching.index_rows(rows)["9"]) is None
+    pattern, position = matching.locate(*bus, matching.index_rows(rows, streets)["9"])
+    assert pattern["pattern_id"] == 1 and position == pytest.approx(3 / 8)

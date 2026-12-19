@@ -404,7 +404,16 @@ def create_app(
             ttc = queries.feed_version(conn)
         except queries.NotFound:
             ttc = None
-        versions = json.dumps([ttc, agencies.versions(conn)], sort_keys=True)
+        # Street paths load after the schedule; their arrival changes /api/patterns.
+        streets = (
+            ttc
+            and conn.execute(
+                "SELECT count(*) AS n FROM normalized.ttc_surface_pattern_shapes"
+                " WHERE feed_version = %s",
+                (ttc,),
+            ).fetchone()["n"]
+        )
+        versions = json.dumps([ttc, streets, agencies.versions(conn)], sort_keys=True)
         return hashlib.sha256(versions.encode()).hexdigest()[:16]
 
     def by_schedule(request: Request, key, build, attribution=ATTRIBUTION):
@@ -906,7 +915,10 @@ def create_app(
 
         def build(conn, now):
             ttc = ttc_part(lambda: surface.patterns(conn, queries.feed_version(conn)), {})
-            return {"patterns": {**ttc.get("patterns", {}), **agencies.patterns(conn)}}
+            return {
+                "patterns": {**ttc.get("patterns", {}), **agencies.patterns(conn)},
+                "streets": ttc.get("streets", {}),
+            }
 
         return by_schedule(request, "patterns", build)
 
