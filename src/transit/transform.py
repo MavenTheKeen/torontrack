@@ -53,8 +53,20 @@ def end_dbt_queries(conn) -> int:
     ).fetchone()["ended"]
 
 
+def dbt_command(quick: bool, full_refresh: bool) -> list[str]:
+    """The dbt subcommand and selection.
+
+    A quick run (every 15 minutes) builds only the models the live pages need: no data
+    tests, and none of the models tagged nightly, which read weeks of history and change
+    once a day. The full build, nightly and at deploy, runs everything with its tests.
+    """
+    if quick:
+        return ["run", "--exclude", "tag:nightly"]
+    return ["build", *(["--full-refresh"] if full_refresh else [])]
+
+
 def run_transform(
-    database_url: str, executable="dbt", project_dir="dbt", full_refresh=False
+    database_url: str, executable="dbt", project_dir="dbt", full_refresh=False, quick=False
 ) -> dict:
     project = Path(project_dir).resolve()
     if not (project / "dbt_project.yml").is_file():
@@ -83,7 +95,7 @@ def run_transform(
                         result = subprocess.run(
                             [
                                 str(executable),
-                                "build",
+                                *dbt_command(quick, full_refresh)[:1],
                                 "--project-dir",
                                 str(project),
                                 "--profiles-dir",
@@ -92,7 +104,7 @@ def run_transform(
                                 artifacts,
                                 "--log-path",
                                 str(Path(artifacts) / "logs"),
-                                *(["--full-refresh"] if full_refresh else []),
+                                *dbt_command(quick, full_refresh)[1:],
                             ],
                             env=dbt_environment(database_url),
                             check=False,

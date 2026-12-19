@@ -38,7 +38,7 @@ def _collection_steps(identity: str) -> tuple:
     return (
         ("collect", "--collection-id", identity),
         ("replay", "--collection-id", identity),
-        ("transform", "--dbt-executable", DBT, "--project-dir", DBT_PROJECT),
+        ("transform", "--quick", "--dbt-executable", DBT, "--project-dir", DBT_PROJECT),
     )
 
 
@@ -90,6 +90,14 @@ JOBS = (
         timeout_min=25,
     ),
     # 03:30 Toronto time (EST): after the service day ends, away from the planner rebuild.
+    # The full dbt build with its tests and the nightly models, after TTC's delay log loads
+    # (10:00) and clear of the 15-minute refresh at :30 and :45.
+    Job(
+        "transform_nightly",
+        "37 10 * * *",
+        (("transform", "--dbt-executable", DBT, "--project-dir", DBT_PROJECT),),
+        timeout_min=20,
+    ),
     Job("forecast", "30 8 * * *", (("forecast-train",),), timeout_min=20),
 )
 

@@ -1,4 +1,4 @@
-{{ config(materialized='table') }}
+{{ config(materialized='table', tags=['nightly']) }}
 -- Did this project observe the gap behind each incident TTC logged? For every logged
 -- incident with a gap between trains, at a known station and line, during a period this
 -- project was collecting: the longest gap observed at that station and line (and
@@ -23,6 +23,9 @@ with coverage as (
         delay_at - interval '5 minutes' as window_start,
         delay_at + make_interval(mins => min_gap + 5) as window_end
     from incidents
+), gaps as materialized (
+    -- Computed once: as a correlated subquery the view was rebuilt for every incident.
+    select gap_start, gap_end from {{ ref('stg_ttc_collection_gaps') }}
 ), observed as (
     select
         w.source_id,
@@ -53,7 +56,7 @@ select
     w.min_gap,
     -- An incident while the collector was down cannot be checked either way.
     not exists (
-        select 1 from {{ ref('stg_ttc_collection_gaps') }} g
+        select 1 from gaps g
         where g.gap_start < w.window_end and g.gap_end > w.window_start
     ) as in_coverage,
     o.observed_headways,

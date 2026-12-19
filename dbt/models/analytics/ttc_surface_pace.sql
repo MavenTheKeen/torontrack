@@ -1,4 +1,4 @@
-{{ config(materialized='table') }}
+{{ config(materialized='table', tags=['nightly']) }}
 -- How many seconds of timetable a route's vehicles cover per real second, by route,
 -- direction and hour of day (Toronto time), from consecutive stop passages of the same
 -- vehicle on the same pattern over the last 28 days. The map moves buses at this pace

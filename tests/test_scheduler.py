@@ -21,7 +21,7 @@ def test_cron_expressions_match_their_minutes():
 
 def test_every_airflow_dag_has_a_job_with_its_schedule():
     jobs = {j.name: j.cron for j in scheduler.JOBS}
-    assert len(jobs) == 21
+    assert len(jobs) == 22
     assert jobs["planner_data"] == "20 10 * * *" and jobs["road_restrictions"] == "*/10 * * * *"
 
 
@@ -47,3 +47,17 @@ def test_a_job_that_keeps_failing_gives_up_after_its_retries():
 
     job = scheduler.Job("x", "* * * * *", (("weather-refresh",),))
     assert not scheduler.run_job(job, at(9, 0), runner=runner, sleep=lambda s: None)
+
+
+def test_the_15_minute_refresh_is_quick_and_the_nightly_build_is_full():
+    steps = scheduler.steps_for(scheduler.JOBS[0], at(9, 45))
+    assert steps[-1][:2] == ("transform", "--quick")
+    nightly = {j.name: j for j in scheduler.JOBS}["transform_nightly"]
+    assert "--quick" not in nightly.steps[0]
+
+
+def test_a_quick_transform_runs_models_without_tests_or_the_nightly_models():
+    from transit.transform import dbt_command
+
+    assert dbt_command(quick=True, full_refresh=False) == ["run", "--exclude", "tag:nightly"]
+    assert dbt_command(quick=False, full_refresh=True) == ["build", "--full-refresh"]

@@ -57,6 +57,6 @@ with DAG(
     def transform(identity: str) -> None:
         # The argument establishes dependency through XCom, not a data transfer.
         print(f"Building analytical views after collection {identity}")
-        invoke("transform", "--dbt-executable", DBT, "--project-dir", "/app/dbt")
+        invoke("transform", "--quick", "--dbt-executable", DBT, "--project-dir", "/app/dbt")
 
     transform(replay(collect()))

@@ -76,6 +76,11 @@ def main():
         action="store_true",
         help="Rebuild incremental models from retained data (after changing their columns)",
     )
+    transform.add_argument(
+        "--quick",
+        action="store_true",
+        help="Models only, without tests or the nightly models (the 15-minute refresh)",
+    )
     commands.add_parser("ttc-gtfs-refresh", help="Load TTC static GTFS if it changed")
     ttc_collect = commands.add_parser(
         "ttc-collect", help="Poll TTC realtime feeds (predictions and positions every 10 s)"
@@ -495,7 +500,11 @@ def main():
                     result["readonly_role"] = WEB_DB_ROLE
             elif args.command == "transform":
                 result = run_transform(
-                    settings.database_url, args.dbt_executable, args.project_dir, args.full_refresh
+                    settings.database_url,
+                    args.dbt_executable,
+                    args.project_dir,
+                    args.full_refresh,
+                    quick=args.quick,
                 )
             else:
                 result = run(settings, args.collection_id, replay=args.command == "replay")
