@@ -44,6 +44,7 @@ def dag_bag():
         "road_incidents",
         "street_safety",
         "forecast",
+        "transform_nightly",
     }
     return bag
 
@@ -287,6 +288,7 @@ def test_task_retries_reuse_identity_and_shell_free_commands(monitor_dag, monkey
     assert requests[-1][0] == [
         "/opt/app-venv/bin/transit",
         "transform",
+        "--quick",
         "--dbt-executable",
         "/opt/dbt-venv/bin/dbt",
         "--project-dir",
