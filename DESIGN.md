@@ -57,7 +57,7 @@ Size of the codebase (8 December 2026):
 | Python application (`src/transit`) | about 20,800 lines in 80 modules |
 | Tests (`tests`, `airflow/tests`) | about 10,100 lines; 518 pytest tests plus 14 Airflow DAG tests |
 | Front end (`src/transit/web/static`) | about 9,400 lines of JavaScript and CSS |
-| Schema | 2 baseline schema files and 45 numbered migrations, about 250 tables |
+| Schema | 2 baseline schema files and 48 numbered migrations, about 250 tables |
 | dbt | 8 staging and 22 analytics models |
 | HTTP endpoints | 61 routes in `src/transit/web/app.py` |
 | Commits | 234 since 14 October 2026 (the repository was re-created that day; earlier history is not in this repository) |
@@ -309,7 +309,8 @@ instance of each job at a time, with retries and per-job timeouts. The Airflow D
 
 | Job | Schedule (UTC) | What it runs |
 | --- | --- | --- |
-| `reliability` | every 15 min | Bike Share collection, TTC replay of pending snapshots, dbt build |
+| `reliability` | every 15 min | Bike Share collection, TTC replay of pending snapshots, quick dbt run (models only) |
+| `transform_nightly` | 10:37 UTC | Full dbt build: every model, including those tagged `nightly`, and every data test |
 | `road_incidents` | every 5 min | Toronto Fire incidents, Ontario 511 events |
 | `weather_now` | every 6 min | ECCC city page, radar frames, forecast grid |
 | `road_restrictions` | every 10 min | City road restrictions, matched to routes |
@@ -323,13 +324,13 @@ instance of each job at a time, with retries and per-job timeouts. The Airflow D
 | `bike_forecast` | daily 08:15 | Typical dock availability by hour |
 | `street_safety` | daily 11:30 | Cameras, KSI collisions, crime rates, intersections |
 
-There are 21 jobs in all (`scheduler.JOBS`).
+There are 22 jobs in all (`scheduler.JOBS`).
 
 ### 4.3 Database schema
 
 PostgreSQL 16. The original schema files (`src/transit/ttc/schema.sql`,
 `src/transit/bikeshare/schema.sql`) are frozen baselines; every later change is a
-numbered migration in `src/transit/migrations` (0001 to 0045), applied once, in order,
+numbered migration in `src/transit/migrations` (0001 to 0048), applied once, in order,
 inside one transaction by `transit init-db`, and recorded in `ops.schema_migrations`.
 Migrations are serialized with an advisory lock (`locks.SCHEMA_MIGRATION`).
 
@@ -368,7 +369,14 @@ dbt-core 1.11 with dbt-postgres 1.9, in its own locked environment (`dbt/pyproje
 `transit transform` runs `dbt build` under an advisory lock (`locks.DBT_TRANSFORM`) and
 stores each test outcome and each node's run time in `ops.transformation_runs`, so slow
 models can be ranked with SQL. That record found one model taking 291 of a 302-second
-build; rewriting a per-trip lookup as a join brought it to about 2 seconds.
+build; rewriting a per-trip lookup as a join brought it to about 2 seconds. It later found
+the 15-minute build at 284 seconds, so the database was rebuilding about a third of the
+time. Three changes brought that down. A collector-outage view was being recomputed once
+for each of 508 incidents in `ttc_delay_detection` (120 seconds; 4 with the view computed
+once). The data tests, which scan the full Bike Share history, and the two models that
+read weeks of history and change daily (`ttc_surface_pace`, `ttc_delay_detection`, tagged
+`nightly`) moved to a nightly full build: the 15-minute job runs `dbt run --exclude
+tag:nightly` (`transit transform --quick`). dbt runs four threads instead of two.
 
 | Layer | Models | Examples |
 | --- | --- | --- |
@@ -577,7 +585,8 @@ The `alerts` process (`transit alerts`) runs once a minute and does three things
 | Browser refresh of trains and vehicles | 10 s | `TRAIN_REFRESH_MS` |
 | Browser motion | every animation frame at street zoom; 50-250 ms otherwise | `docs/map.md` |
 | Page data refresh | 20 s | `REFRESH_MS` |
-| dbt build | 15 min | scheduler `reliability` job |
+| dbt run (models) | 15 min | scheduler `reliability` job |
+| dbt build (models and tests) | daily | scheduler `transform_nightly` job, and every deploy |
 | Usual pace read by the web | hourly | `slow` cache |
 
 The worst-case age of a position on screen is therefore about: TTC lag (about 30 s) +
@@ -685,9 +694,10 @@ skipped without a database; CI runs all of them.
 2. **Database growth.** About 7.4 GB in eight weeks. Bike Share observations have no
    retention. At this rate the 99 GB disk lasts on the order of a year or two, but routing
    graphs, backups and images share it, so disk is the first hard limit.
-3. **dbt build time.** The 15-minute build must finish inside its 12-minute timeout. It
-   did not always: one model once took 291 seconds and was rewritten. As history grows,
-   full-refresh models get slower; incremental models bound most of the work.
+3. **dbt build time.** The 15-minute run must finish inside its 12-minute timeout. It
+   did not always: one model once took 291 seconds and was rewritten. The run now builds
+   models only, without tests or the nightly models. As history grows, full-refresh
+   models get slower; incremental models bound most of the work.
 4. **Planner memory.** Building the routing graph needs about 7 GB heap. On a 12 GB
    machine that also runs PostgreSQL, a graph rebuild is the largest memory risk.
 5. **Collector.** One process does all TTC polling and normalization. Normalizing a
@@ -709,8 +719,10 @@ skipped without a database; CI runs all of them.
    estimate, and terminal stations need special handling.
 3. **Lines 5 and 6 have no real-time data.** They are placed by timetable and have no
    reliability metrics.
-4. **Bus matching is geometric.** Vehicles are snapped to straight lines between stops;
-   detours and short turns can be misplaced until the vehicle rejoins a pattern.
+4. **Bus matching is geometric.** Vehicles are snapped to their pattern's street path
+   (from the GTFS shapes, for about 99% of scheduled trips) or, without one, to straight
+   lines between stops; detours and short turns are unmatched until the vehicle rejoins a
+   pattern.
 5. **Street speeds are bus speeds.** The traffic layer measures buses and streetcars,
    including stops, not general traffic, and needs days of history before "usual" exists.
 6. **In-process cache.** It forces a single web process.
@@ -734,7 +746,8 @@ skipped without a database; CI runs all of them.
    global scope.
 5. **Source contract checks**: a daily job that fetches each source once and validates its
    shape, so a format change is caught before it reaches the collectors.
-6. **Better bus matching** using the routes' road geometry rather than straight segments.
+6. **Detour detection**: vehicles of one route repeatedly unmatched in the same place,
+   flagged before TTC posts a detour.
 7. **Partitioning** of the largest history tables by month, so retention is a partition
    drop instead of a large `DELETE`.
 
@@ -898,7 +911,7 @@ parsing functions are kept apart from database code so they can be tested withou
 | `db.py` | Database connections, `init-db` (baseline schema plus migrations) and the read-only `transit_web` role. |
 | `locks.py` | Every PostgreSQL advisory lock ID in one place, so two features can never share one. |
 | `http.py` | `FeedClient`: timeouts, bounded retries with backoff, `Retry-After` handling and response size limits. |
-| `scheduler.py` | The production job scheduler (21 jobs on cron expressions, one instance per job, retries, timeouts). |
+| `scheduler.py` | The production job scheduler (22 jobs on cron expressions, one instance per job, retries, timeouts). |
 | `transform.py` | Runs `dbt build` in its own environment under a lock and stores each test result and node time in `ops.transformation_runs`. |
 | `alerts.py` | Pipeline-health checks once a minute; one ntfy message after 3 minutes unhealthy and one on recovery. |
 | `uptime.py` | Requests `/api/lines` through the public address and records availability. |
@@ -915,7 +928,8 @@ parsing functions are kept apart from database code so they can be tested withou
 | `store.py` | Stores raw snapshots, then normalizes them in a separate transaction: predictions, train visits, arrival inference, record issues. |
 | `static_gtfs.py` | Parses the subway and light rail part of the static schedule; versions it by the zip's SHA-256. |
 | `surface.py` | Parses buses and streetcars from the static schedule into routes, stops and stop patterns, streaming `stop_times.txt`. |
-| `matching.py` | Snaps a vehicle's GPS position to the nearest point on one of its route's stop patterns. |
+| `matching.py` | Snaps a vehicle's GPS position to the nearest point on one of its route's stop patterns, along the streets where the pattern's path is known. |
+| `surface_shapes.py` | Fits each pattern's stops onto the GTFS shape most of its trips use and stores the street path, cut into stop-to-stop legs. |
 | `passages.py` | Derives the stops a vehicle passed between two reports and times each one. |
 | `delays.py` | Loads the TTC's official monthly subway delay log for comparison with the project's own measurements. |
 | `schema.sql` | Frozen baseline schema for TTC tables. Later changes are migrations. |
@@ -980,7 +994,7 @@ parsing functions are kept apart from database code so they can be tested withou
 
 **`src/transit/migrations`**
 
-`0001` to `0045` numbered SQL files plus a `README.md`. Each file is one schema change, applied
+`0001` to `0048` numbered SQL files plus a `README.md`. Each file is one schema change, applied
 once and in order by `transit init-db` and recorded in `ops.schema_migrations`. File names say what
 they add, for example `0019_unlogged_current_state.sql`, `0034_site_checks_and_push.sql`,
 `0042_forecast.sql`, `0045_normal_service.sql`.
