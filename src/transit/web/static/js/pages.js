@@ -452,7 +452,7 @@ function agendaItem(e, ctx) {
       el(
         "p",
         { class: "agenda-actions" },
-        el("button", { type: "button", class: "button small", "data-event-go": e.id }, iconSvg("directions", { size: 16 }), "Get there"),
+        el("button", { type: "button", class: "button small quiet", "data-event-go": e.id }, iconSvg("directions", { size: 16 }), "Get there"),
         e.url ? el("a", { class: "linkish small", href: e.url, target: "_blank", rel: "noopener" }, e.source === "ticketmaster" ? "Tickets" : "Website") : null,
         el("button", { type: "button", class: "linkish small", "data-event-ics": e.id }, "Add to calendar"),
       ),
@@ -787,7 +787,6 @@ async function renderEvents(dayParam) {
     "div",
     { class: "events-page" },
     el("h1", {}, "Events"),
-    el("p", { class: "muted" }, "What's on in Toronto and nearby over the next two weeks, and the station to get there."),
     el("label", { class: "select-row event-area" },
       el("span", {}, "Area"),
       el("select", { "data-event-area": "1" }, areaOptions(data.events, districts, area))),
@@ -816,10 +815,10 @@ async function renderEvents(dayParam) {
       }),
     ),
     el("h2", { class: "agenda-day" }, dayName(day, days).long),
-    majorCount ? el("p", { class: "muted small" }, `${plural(majorCount, "event", "events")} at a major venue: stations nearby will be busy.`) : null,
+    el("p", { class: "muted" }, plural(timed.length, "event", "events"), majorCount ? `, ${majorCount} at a major venue: stations nearby will be busy.` : ""),
     timed.length
       ? el("ol", { class: "agenda" }, timed.map((e) => agendaItem(e, ctx)))
-      : el("p", { class: "muted" }, f === "all" && area === "all" ? "Nothing listed for this day yet." : "Nothing of this kind listed for this day."),
+      : el("p", { class: "empty" }, f === "all" && area === "all" ? "Nothing listed for this day yet." : "Nothing of this kind listed for this day."),
     ongoing.length
       ? el(
           "details",
