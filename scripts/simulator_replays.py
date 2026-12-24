@@ -208,6 +208,8 @@ RUN = """async ({ replays, measures, keys, seen, at, clock, station, d, minutes,
     const plain = follow(E.cloneSim(start));
     E.addIncident(line, start, { kind: "medical", station, direction: d, minutes });
     return { delayed: follow(start), plain, headway: line.headwayAt(clock),
+        // The usual gap in each ten minutes after the delay: it widens through an evening.
+        usual: Array.from({ length: 13 }, (_, i) => line.headwayAt(clock + i * 600)),
         placed: trains.filter((x) => x.d === d).length };
 }"""
 
@@ -225,7 +227,7 @@ def gaps_after(events, at: float, d: int, stations) -> list[tuple[float, float, 
     return found
 
 
-def score(events, actual, at: float, d: int, stations, usual: float) -> dict:
+def score(events, actual, at: float, d: int, stations, usual: list[float]) -> dict:
     """Misses against the measured trains, in minutes."""
     end = at + AFTER.total_seconds()
     guess = {}
@@ -240,7 +242,7 @@ def score(events, actual, at: float, d: int, stations, usual: float) -> dict:
     ]
     before = [e for e in actual if e["t"] <= at]
     gaps = gaps_after(before + [e for e in events if e["t"] > at], at, d, stations)
-    late = [g[1] for g in gaps if g[0] > LONG_GAP * usual]
+    late = [g[1] for g in gaps if g[0] > LONG_GAP * usual[int((g[1] - at) // 600)]]
     return {
         "arrivals": len(misses),
         "median_miss": statistics.median(misses) if misses else None,
@@ -284,11 +286,11 @@ def run(page, delay: dict, track: dict) -> dict:
         e if e["d"] != d or e["train"] in passed else {**e, "t": e["t"] + shift}
         for e in result["plain"]
     ]
-    usual = result["headway"]
+    usual = result["usual"]
     guesses = {"model": result["delayed"], "nothing": result["plain"], "all_late": moved}
     return {
         **{k: v.isoformat() if isinstance(v, date) else v for k, v in delay.items()},
-        "usual_headway": usual / 60,
+        "usual_headway": result["headway"] / 60,
         "trains_placed": result["placed"],
         "measured_arrivals": sum(
             e["d"] == d and at < e["t"] <= at + AFTER.total_seconds() for e in actual
