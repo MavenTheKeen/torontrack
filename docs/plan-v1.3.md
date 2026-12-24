@@ -120,3 +120,30 @@ What would unblock it: [streetcar lab](streetcar-lab.md).
 
 The planner and guidance screenshots were not retaken. On 24 December 2026 the live planner
 returned only walking for trips within Toronto, while GO Transit and MiWay trips worked.
+
+## 504 King, from the site's own passages
+
+Written on 24 December 2026, before any of this data was read. The owner allowed one exception:
+a read-only export of 504 King's stop passages from the live database. No other route is
+exported without asking again.
+
+| Days | Use |
+| --- | --- |
+| From the first passage to 29 November | Learning |
+| 30 November to 6 December | Choosing between versions |
+| 7 to 19 December | Hidden: saved in a separate folder, unread, and opened once by a separate command when the model is final |
+| From 20 December | Not used: holiday timetable |
+
+- **Forecast tested:** at the start of each hour from 7 a.m. to 9 p.m., the model gets only the
+  passages before it, and what was learned from earlier days. It gives, for each direction and
+  measured stop, the share of the next hour's arrivals that are bunched.
+- **Bunched:** following the one before by under 90 seconds, or under a quarter of the usual gap.
+  The usual gap is the median for the direction, stop, hour and kind of day on the learning days.
+- **Simple guesses:** the route's average share on the learning days, and the average share for
+  the same direction, stop, hour and kind of day on the learning days.
+- **Score:** the average miss in the share, over stops and hours with at least 4 arrivals,
+  weighted by arrivals.
+- **To pass,** on the hidden days: a smaller miss than both guesses, with the 95% interval of each
+  difference (resampling whole days) entirely on the model's side.
+- An hour is left out, for every method, if collection was interrupted for 5 minutes or more. If
+  fewer than 5 learning or 3 hidden weekdays remain, the result is blocked, not failed.
