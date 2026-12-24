@@ -76,7 +76,7 @@ setInterval(() => {
   }
 }, 1000);
 
-const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", forecast: "Arrival forecasts", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "Explore", simulator: "Line 1 simulator" };
+const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", forecast: "Arrival forecasts", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "More", developers: "Developers", replay: "Day replay", simulator: "Line 1 simulator" };
 
 async function renderData() {
   const [data, sets] = await Promise.all([api("/api/data"), api("/api/datasets").catch(() => ({ available: false }))]);
@@ -100,14 +100,14 @@ async function renderData() {
       ] : null;
     })),
     growth.series.length ? [
-      el("h2", {}, `Collected per day, last ${growth.days.length} days`),
+      el("h2", {}, `Collected per day, last ${growth.days.length - 1} days`),
       findingChart({
         kind: "lines",
-        x: growth.days.map((d) => dayLabel.format(new Date(`${d}T12:00:00`))),
+        x: growth.days.slice(0, -1).map((d) => dayLabel.format(new Date(`${d}T12:00:00`))),
         y_label: "Records per day",
-        series: growth.series.map((s) => ({ name: s.label, values: s.values })),
+        series: growth.series.map((s) => ({ name: s.label, values: s.values.slice(0, -1) })),
       }),
-      el("p", { class: "muted small" }, "Toronto days. Today is still filling. A dip is a day the collector was down or the agency's feed was."),
+      el("p", { class: "muted small" }, "Full Toronto days, so today is left out. A dip is a day the collector was down or the agency's feed was."),
     ] : null,
     downloadSection(sets),
     data.page_views && data.page_views.pages.length ? [
