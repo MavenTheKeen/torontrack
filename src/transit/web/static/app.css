@@ -600,10 +600,15 @@ input[type="search"]:focus { border-color: var(--sky); box-shadow: inset 0 0 0 1
 @media (prefers-reduced-motion: no-preference) {
   .ring-fill { transition: stroke-dashoffset 1s var(--ease); }
   .countdown.tick .count { animation: count-roll 0.45s var(--ease); }
-  .countdown.due .ring { animation: due-pulse 1.6s ease-in-out infinite; }
+  .countdown.due .ring { animation: due-pulse 1.6s ease-in-out infinite paused; } /* Stepped by pace(). */
   .train.moved { transition: top 1.4s var(--ease); }
 }
 @keyframes count-roll { from { transform: translateY(-70%); opacity: 0; } }
+.me-marker { width: 20px; height: 20px; pointer-events: none; }
+.me-marker span { position: absolute; border-radius: 50%; background: #58a6f0; }
+.me-ring { inset: 1px; opacity: 0; animation: me-ring 2s linear infinite paused; } /* Stepped by pace(). */
+.me-dot { inset: 0; border: 3px solid #fff; }
+@keyframes me-ring { from { transform: scale(1); opacity: 0.3; } to { transform: scale(3); opacity: 0; } }
 @keyframes due-pulse { 50% { opacity: 0.35; } }
 .bike-stats { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .bike-stats b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
@@ -1385,6 +1390,7 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
 .wx-warn-mark { stroke: var(--wx-ink); stroke-width: 3.4; fill: none; }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Paused here and stepped by pace() (js/shared.js). */
   .wx-rays { transform-box: view-box; transform-origin: 24px 24px; animation: wx-spin 24s linear infinite; }
   .wx-drift { animation: wx-drift 6s ease-in-out infinite alternate; }
   .wx-drop { animation: wx-fall 1.1s linear infinite; }
@@ -1404,6 +1410,7 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
   .wx-flake[data-k="2"] { animation-delay: -1.9s; }
   .wx-wind[data-k="1"] { animation-delay: -0.6s; }
   .wx-wind[data-k="2"] { animation-delay: -1.2s; }
+  .wx, .wx * { animation-play-state: paused !important; }
 }
 @keyframes wx-spin { to { transform: rotate(360deg); } }
 @keyframes wx-drift { from { transform: translateX(-1.5px); } to { transform: translateX(1.5px); } }

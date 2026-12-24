@@ -242,7 +242,8 @@ def test_a_what_if_starts_from_the_live_trains_and_goes_back(browser, size):  # 
 def test_each_state_is_said_and_the_what_if_is_off(browser, data, clock, state, text):  # noqa: F811
     page, errors = open_live(browser, data, clock)
     page.wait_for_selector(f'.sim-stage[data-live="{state}"]')
-    assert text in page.locator(".sim-caption").inner_text()
+    caption = page.locator(".sim-caption").inner_text()
+    assert text in caption and ".." not in caption
     assert page.locator(".sim-go").is_disabled()
     assert "simulation still works" in page.locator(".sim-branch").inner_text().lower()
     page.click('.sim-modes [data-mode="sim"]')

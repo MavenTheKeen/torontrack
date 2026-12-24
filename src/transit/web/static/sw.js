@@ -21,6 +21,7 @@ const SHELL = [
   "/static/guidance.js",
   "/static/motion.js",
   "/static/js/core.js",
+  "/static/js/shared.js",
   "/static/js/transit-pages.js",
   "/static/js/map-layers.js",
   "/static/js/map-streets.js",

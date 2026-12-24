@@ -320,8 +320,13 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
   controls.zoomToCursor = true;
   if (window.matchMedia("(pointer: coarse)").matches) canvas.style.touchAction = "pan-y"; // The page still scrolls past the view.
   let glide = null;
+  // The camera is moving during a glide, while it is dragged, and as a drag settles.
+  let dragging = false, movedAt = -Infinity;
+  const cameraAt = new THREE.Vector3();
+  const cameraMoving = () => Boolean(glide) || dragging || performance.now() - movedAt < 250;
+  controls.addEventListener("end", () => { dragging = false; });
   let following = null;
-  controls.addEventListener("start", () => { glide = null; following = null; });
+  controls.addEventListener("start", () => { dragging = true; glide = null; following = null; });
   const box = { w: 1, h: 1, left: 0, top: 0, bottom: 0 };
   // The whole line, fitted to the part of the canvas the panels leave open: try, measure
   // where the track lands on the screen, correct, and repeat.
@@ -597,12 +602,15 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     if (frames % 6 === 1) paintTrack(sim);
     if (frames % 20 === 1) paintSky(sim.t);
     controls.update();
+    // Following a train moves the camera with it, which the usual rate shows well enough.
+    if (!following && camera.position.distanceToSquared(cameraAt) > far * far * 1e-8) movedAt = performance.now();
+    cameraAt.copy(camera.position);
     renderer.render(scene, camera);
     placeLabels(selected, live ? live.station : null);
   }
 
   return {
-    draw, resize, flyToStation,
+    draw, resize, flyToStation, cameraMoving,
     // Another day's usual times on the same track.
     useLine(next) { line = next; },
     showAll: (ms) => flyTo(overview(), ms),

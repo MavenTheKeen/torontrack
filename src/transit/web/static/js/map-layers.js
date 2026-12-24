@@ -33,17 +33,6 @@ const WALK_METRES_PER_MIN = 80;
 const TRAIN_OFFSET_M = 28; // Each direction sits a little to its own side of the line.
 const MAP_MODES = { bikes: "Bikes", docks: "Docks" };
 const DIRECTION_SIDE = { 0: 1, 1: -1 };
-// The map is a transit map or a food map, switched from the toolbar and remembered.
-const MAP_KIND_KEY = "torontrack-map-kind";
-function savedMapKind() {
-  try {
-    const kind = localStorage.getItem(MAP_KIND_KEY);
-    return ["food", "city", "weather", "streets"].includes(kind) ? kind : "transit";
-  } catch {
-    return "transit";
-  }
-}
-const mapState = { view: null, kind: savedMapKind(), food: { kinds: [true, true, true, true, true], clean: false, long: false, notable: false, other: false }, city: { skate: true, swim: true, beach: true, patio: true, events: true, now: false }, streets: { traffic: true, incidents: true, cameras: true, collisions: false, hoods: false, roadwork: true, hoodKind: "assault" }, mode: "bikes", layers: { trains: true, regional: true, buses: true, bikes: true, access: true, entrances: true, roads: false, lanes: false, events: false, parking: false, bikeParking: false } };
 // Buses and streetcars. TTC's subway lines own yellow, green and purple and the site's
 // brand is raspberry, so TTC buses take blue and streetcars crimson, and neighbouring
 // agencies' buses (mode = agency key, transit.agencies) teal and indigo. All are always
@@ -59,29 +48,9 @@ const OCCUPANCY = {
   NOT_ACCEPTING_PASSENGERS: "Not taking passengers",
 };
 let maplibre = null;
-let activeMap = null; // { map, timers, watch, data, trains, ... } while the map page is open.
 
 function fill(node, ...children) {
   node.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
-}
-
-function ordinal(n) {
-  const tens = n % 100;
-  const suffix = tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
-  return `${n}${suffix}`;
-}
-
-function plural(n, one, many) {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const script = el("script", { src });
-    script.addEventListener("load", resolve);
-    script.addEventListener("error", () => reject(new Error(`Could not load ${src}`)));
-    document.head.append(script);
-  });
 }
 
 async function loadMapLibrary() {
@@ -96,7 +65,6 @@ async function loadMapLibrary() {
 
 // The theme chosen on the site, or the device's (theme.js keeps <html data-theme> current).
 const prefersDark = () => document.documentElement.dataset.theme === "dark";
-const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Muted streets so the transit layers carry the colour. Layer names follow the Protomaps
 // basemap schema (v4) that the extract uses.
@@ -136,14 +104,6 @@ function mapStyle(hasBasemap) {
       : {},
     layers: [{ id: "background", type: "background", paint: { "background-color": hasBasemap ? c.water : c.land } }, ...basemap],
   };
-}
-
-function metres(a, b) {
-  const rad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * rad;
-  const dLon = (b[0] - a[0]) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(h));
 }
 
 function walkText(m) {
@@ -324,6 +284,33 @@ function vehicleRecords(data) {
   }));
 }
 
+// Whether any vehicle on screen has moved a pixel, turned or changed since the map last
+// drew them. Those off screen count once they, or where they were drawn, come into view.
+function vehiclesChanged(view, moving, zoom) {
+  const b = view.map.getBounds();
+  const pixelLon = 360 / (512 * 2 ** zoom);
+  const pixelLat = pixelLon * Math.cos((view.map.getCenter().lat * Math.PI) / 180);
+  const edge = 40; // Pixels: a marker shows before its centre does.
+  const onScreen = ([lon, lat]) => lon > b.getWest() - edge * pixelLon && lon < b.getEast() + edge * pixelLon
+    && lat > b.getSouth() - edge * pixelLat && lat < b.getNorth() + edge * pixelLat;
+  const key = (f) => `${f.properties.moving}:${f.properties.id}`;
+  const look = (f) => JSON.stringify({ ...f.properties, bearing: 0 });
+  const drawn = view.drawnVehicles || new Map();
+  const now = new Map(moving.map((f) => [key(f), f]));
+  const changed = moving.some((f) => {
+    const old = drawn.get(key(f));
+    const at = f.geometry.coordinates;
+    if (!old) return onScreen(at);
+    const was = old.geometry.coordinates;
+    if (!onScreen(at) && !onScreen(was)) return false;
+    if (Math.hypot((at[0] - was[0]) / pixelLon, (at[1] - was[1]) / pixelLat) >= 1) return true;
+    const turned = Math.abs((((f.properties.bearing || 0) - (old.properties.bearing || 0) + 540) % 360) - 180);
+    return turned >= 3 || look(f) !== look(old);
+  }) || [...drawn].some(([k, old]) => !now.has(k) && onScreen(old.geometry.coordinates));
+  if (changed) view.drawnVehicles = now;
+  return changed;
+}
+
 // Draws every train and vehicle where motion.js estimates it is now. Only those in or near
 // the view are sent to the map, which keeps a redraw cheap enough for every frame.
 function moveVehicles(view) {
@@ -367,8 +354,9 @@ function moveVehicles(view) {
     view.regionalTrainFeatures = view.regionalTrains.trains.map((t) => point(place(`r:${t.id}`, trackPoint(t.track, now) || [t.lon, t.lat]), { id: t.id, line: t.line, colour: t.colour || "#4b5563", moving: "regional" }));
     moving.push(...view.regionalTrainFeatures);
   }
-  // One update for all three: separate sources each made the map render once more.
-  source.setData(featureCollection(moving));
+  // One update for all three: separate sources each made the map render once more. Each
+  // update has the map drawn twice, so none is sent while the picture would not change.
+  if (vehiclesChanged(view, moving, zoom)) source.setData(featureCollection(moving));
   if (!still) pruneGlide(view.glide, now);
 }
 
@@ -485,19 +473,6 @@ function addSurfaceLayers(map) {
   }, paint: { "text-color": modeColour, "text-halo-color": c.halo, "text-halo-width": 1.8 } });
 }
 
-// "Stop 1234", or "Brampton Transit stop 1001" for another agency's.
-function stopKicker(stop) {
-  const kind = stop.agency ? `${stop.agency} stop` : "Stop";
-  return stop.code ? `${kind} ${stop.code}` : kind;
-}
-
-// How a stop's arrival times are worked out, for the TTC's stops or another agency's.
-function estimateNote(stopId) {
-  return String(stopId).includes(":")
-    ? "Times are the agency's own predictions where it publishes them; others, marked est., are estimated from the bus's live position and the scheduled time between stops."
-    : "Times are TTC's predictions where it publishes them; others, marked est., are estimated from the vehicle's live position and the scheduled time between stops.";
-}
-
 function routePill(view, routeId, { button = true } = {}) {
   const route = view.surfaceRoutes.get(routeId);
   const mode = route ? route.mode : "bus";
@@ -567,23 +542,6 @@ function vehicleSheet(view, id) {
     el("p", { class: "muted small" }, `Vehicle ${id}. Position from TTC's live feed, which updates every 10 to 30 seconds; in between, the map estimates its movement along the route.`),
     el("p", { class: "sheet-actions" }, el("button", { type: "button", class: "button", "data-route": v.route }, `Show route ${route ? route.short_name : v.route}`)),
   ];
-}
-
-function stopArrivals(data) {
-  return data.arrivals.length
-    ? el(
-        "ul",
-        { class: "sheet-list" },
-        data.arrivals.map((a) =>
-          el(
-            "li",
-            { class: "arrival-row" },
-            el("span", { class: "with-badge" }, el("span", { class: `route-pill ${a.mode || "bus"}` }, a.short_name), el("span", {}, a.towards)),
-            arrivalMins(a.seconds < 60 ? 0 : Math.round(a.seconds / 60), a.source === "estimate" ? el("span", { class: "muted small" }, " est.") : a.range_seconds ? el("span", { class: "muted small" }, likelyRange({ range_minutes: a.range_seconds.map((s) => Math.round(s / 60)) })) : null),
-          ),
-        ),
-      )
-    : el("p", { class: "muted" }, "No vehicles found approaching in the next hour.");
 }
 
 function stopSheet(view, id, data) {
@@ -727,7 +685,6 @@ async function loadRegionalStationSheet(view, id) {
 const ROAD_COLOURS = { closure: "#ea580c", construction: "#f59e0b" };
 const ROAD_LABELS = { closure: "Road closed", construction: "Construction" };
 const DAY_KEYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const longDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", month: "short", day: "numeric", year: "numeric" });
 
 function roadFeatures(data) {
   return featureCollection(data.restrictions.map((r) => ({
@@ -983,8 +940,6 @@ function placeSheet(view, index) {
   ];
 }
 
-const wasteDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" });
-const wasteDay = (d) => (d === torontoDay(new Date()) ? "today" : wasteDayFmt.format(new Date(`${d}T00:00:00Z`)));
 const roadEndFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", month: "short", day: "numeric", year: "numeric" });
 
 // My street at a place: curbside collection, road work within 500 m and the ward's most
@@ -1030,8 +985,6 @@ function snowBlock(ward, snow) {
 function bikeParkingText(b) {
   return `Bike parking within 250 m: ${plural(b.places, "place", "places")}${b.spaces ? `, about ${b.spaces} spaces` : ""}${b.covered ? `, ${b.covered} covered` : ""}.`;
 }
-
-const tripMonthFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", month: "long", year: "numeric" });
 
 function hourBars(hours) {
   const max = Math.max(1, ...hours.map((h) => h.departures + h.arrivals));
@@ -1124,10 +1077,6 @@ async function loadDockTrips(view, id) {
 const EVENT_COLOUR = "#141d3b";
 const eventDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", weekday: "short", month: "short", day: "numeric" });
 const NEARBY_EVENT_M = 700;
-
-function torontoDay(date) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(date);
-}
 
 function eventFeatures(data) {
   const today = torontoDay(new Date());
@@ -1671,8 +1620,12 @@ function showForecastHour(view) {
 // position (bilinear in the model grid) at a screen speed proportional to the wind speed, and
 // leaves a fading trail; faster wind is drawn in the brand colour. One particle per 4,800
 // square pixels, at most 800. With reduced motion the streaks are drawn once, without
-// moving.
-const WIND_FRAME_MS = 33;
+// moving. It is drawn 20 times a second, and the clouds on every second of those frames, so
+// the two share one redraw of the page; WIND_STEP_MS is the time one step of drift stands
+// for, so the streaks move at the same speed at any frame rate.
+const WIND_FRAME_MS = 50;
+const WIND_STEP_MS = 33;
+const WIND_MAX_RATIO = 1.5; // Thin fading streaks gain nothing from a sharper canvas.
 
 function windAt(grid, hour, lon, lat) {
   const gx = (lon - grid.west) / grid.dx - 0.5;
@@ -1706,7 +1659,7 @@ function startWind(view) {
   const state = { particles: [], last: 0, frame: 0 };
   view.wind = state;
   const resize = () => {
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = Math.min(WIND_MAX_RATIO, window.devicePixelRatio || 1);
     canvas.width = container.clientWidth * ratio;
     canvas.height = container.clientHeight * ratio;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -1720,15 +1673,15 @@ function startWind(view) {
     p.age = Math.floor(Math.random() * 140);
     return p;
   };
-  // One step of every particle; returns segments by colour.
-  const step = () => {
+  // Moves every particle by `steps` steps; returns segments by colour.
+  const step = (steps = 1) => {
     const hour = forecastHour(view);
     const segments = [[], [], []];
     if (!hour) return segments;
     const zoom = view.map.getZoom();
     for (const p of state.particles) {
       const wind = windAt(grid, hour, p.lon, p.lat);
-      if (!wind || ++p.age > 140) {
+      if (!wind || (p.age += steps) > 140) {
         spawn(p);
         p.age = 0;
         continue;
@@ -1736,7 +1689,7 @@ function startWind(view) {
       const [u, v] = wind;
       const speed = Math.hypot(u, v);
       const metresPerPixel = 40075016 * Math.cos(p.lat * Math.PI / 180) / (512 * 2 ** zoom);
-      const scale = 0.22 * metresPerPixel / 111320;
+      const scale = steps * 0.22 * metresPerPixel / 111320;
       const from = view.map.project([p.lon, p.lat]);
       p.lon += u * scale / Math.cos(p.lat * Math.PI / 180);
       p.lat += v * scale;
@@ -1768,14 +1721,17 @@ function startWind(view) {
     if (view.wind !== state) return;
     if (mapState.kind !== "weather") return stopWind(view);
     state.raf = requestAnimationFrame(tick);
-    if (document.hidden || time - state.last < WIND_FRAME_MS) return;
+    const slot = Math.floor(time / WIND_FRAME_MS);
+    if (document.hidden || slot === state.slot) return;
+    state.slot = slot;
+    const steps = Math.min(3, Math.max(0.5, (time - state.last) / WIND_STEP_MS));
     state.last = time;
     ctx.save();
     ctx.globalCompositeOperation = "destination-in";
-    ctx.fillStyle = "rgba(0,0,0,0.955)"; // Fade the trails.
+    ctx.fillStyle = `rgba(0,0,0,${0.955 ** steps})`; // Fade the trails.
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
-    draw(step());
+    draw(step(steps));
   };
   state.onMove = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
   state.onMoveEnd = () => {
@@ -1924,8 +1880,10 @@ function startClouds(view) {
     if (view.clouds !== state) return;
     if (mapState.kind !== "weather") return stopClouds(view);
     state.raf = requestAnimationFrame(tick);
-    if (document.hidden || time - state.last < CLOUD_FRAME_MS) return;
-    const seconds = state.last ? (time - state.last) / 1000 : 0;
+    const slot = Math.floor(time / CLOUD_FRAME_MS);
+    if (document.hidden || slot === state.slot) return;
+    state.slot = slot;
+    const seconds = state.last ? Math.min(1, (time - state.last) / 1000) : 0;
     state.last = time;
     const hour = forecastHour(view);
     const centre = view.map.getCenter();
