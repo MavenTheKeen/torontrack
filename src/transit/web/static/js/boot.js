@@ -147,29 +147,29 @@ function wrappedSeason() {
 // Map entries open the map in their mode.
 const EXPLORE = [
   ["Maps", [
-    ["#/map", "transit", "Transit map", "Trains, buses and streetcars where they are now, with bunched buses ringed, Bike Share docks and elevator outages."],
-    ["#/map", "food", "Food map", "Places to eat with their latest DineSafe inspection, how long they have been licensed, and notable places."],
+    ["#/map", "transit", "Transit map", "Trains, buses, streetcars and Bike Share docks now."],
+    ["#/map", "food", "Food map", "Places to eat and their latest DineSafe inspection."],
     ["#/map", "city", "City map", "Drop-in skating and swimming, beach water quality, CaféTO patios and today's events."],
-    ["#/map", "streets", "Streets map", "Traffic speeds from buses and streetcars, fire calls, road events, traffic cameras, serious collisions and neighbourhood crime rates."],
-    ["#/map", "weather", "Weather map", "Rain and snow for the next 12 hours, the radar for the past hour, wind and air quality."],
+    ["#/map", "streets", "Streets map", "Traffic speeds, road events, fire calls, cameras and collisions."],
+    ["#/map", "weather", "Weather map", "The next 12 hours, radar, wind and air quality."],
   ]],
   ["Reliability", [
     ["#/reliability", null, "Today", "How regularly trains came on each line, hour by hour, and elevator outages."],
     ["#/reliability/report", null, "Long term", "Reliability since collection began, compared with TTC's own delay log."],
     ["#/reliability/card", null, "Monthly report card", "A grade for each month of subway, bus and elevator service."],
-    ["#/reliability/replay", null, "Day replay", "Every train on a line over three hours of any day in the last 90, with the long gaps marked."],
+    ["#/reliability/replay", null, "Day replay", "Every train on a line over three hours, any day in the last 90."],
     ["#/simulator", null, "Line 1 simulator", "Stop a train on a 3D Line 1 and watch the gap, the bunching and the crowds spread down the line."],
   ]],
   ["The data", [
     ["#/forecast", null, "Arrival forecasts", "Torontrack's own subway arrival times, and how they do against TTC's countdown each day."],
-    ["#/findings", null, "Findings", "Sources compared: Bike Share and rain, snow and subway delays, potholes, beaches, ghost buses."],
+    ["#/findings", null, "Findings", "What rain, snow and events do to service, and more."],
     ["#/wrapped", null, "The year in data", "This year's highlights, from the most regular line to the busiest Bike Share dock."],
     ["#/data", null, "Data tracker", "Every record the site holds, by source, counted live, and daily files to download."],
     ["#/pipeline", null, "Pipeline status", "Whether each feed and load is running."],
-    ["#/developers", null, "Developers", "A free JSON API with no key, daily data files, a closures calendar and status badges."],
+    ["#/developers", null, "Developers", "Free JSON API, closures calendar and status badges."],
   ]],
   ["Around you", [
-    ["#/map", "transit", "My street", "Search an address on the map for its garbage day, road work, 311 requests and last winter's snow complaints."],
+    ["#/map", "transit", "My street", "An address's garbage day, road work and 311 requests."],
     ["#/events", null, "Events", "Festivals, concerts and games this week, and which stations they will crowd."],
   ]],
 ];
