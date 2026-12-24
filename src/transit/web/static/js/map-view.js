@@ -82,9 +82,8 @@ function addOverlayLayers(map, data) {
 
 const FOOD_MAP_LAYERS = { trains: false, regional: false, buses: false, bikes: false, access: false, entrances: false, roads: false, lanes: false, events: false, parking: false, bikeParking: false };
 
-// A small key at the map's lower left: the Bike Share dots while they are drawn (zoom 13
-// and in), and the air quality circles on the weather map. The full legends are in the
-// panels.
+// The key at the map's lower left, always shown: what each dot on the current map is. The
+// full legends are in the panels.
 const DOCK_KEY_LABELS = { ok: "3+", few: "1–2", none: "0", unknown: "No report" };
 
 function updateDockKey(view) {
@@ -109,13 +108,26 @@ function updateDockKey(view) {
     if (mapState.streets.traffic) key("Buses now", [[TRAFFIC_COLOURS.normal, "Usual"], [TRAFFIC_COLOURS.slow, "Slower"], [TRAFFIC_COLOURS.very_slow, "Much slower"]]);
     return;
   }
-  const on = mapState.kind === "transit" && mapState.layers.bikes && view.map && view.map.getZoom() >= 13;
-  view.dockKey.hidden = !on;
-  if (!on) return;
+  // The food and city maps are keyed by the coloured chips under the search.
+  view.dockKey.hidden = mapState.kind !== "transit" || !view.map;
+  if (view.dockKey.hidden) return;
+  const { layers } = mapState;
+  const zoom = view.map.getZoom();
+  const dot = (colour, kind = "") => el("span", { class: `dock-key-dot ${kind}`, style: kind === "ring" ? { borderColor: colour } : { background: colour }, "aria-hidden": "true" });
+  const item = (symbol, text) => el("span", { class: "dock-key-item" }, symbol, text);
+  const vehicles = zoom >= 11;
   fill(view.dockKey,
-    el("span", { class: "dock-key-title" }, mapState.mode === "bikes" ? "Bikes" : "Open docks"),
-    Object.entries(DOCK_COLOURS).map(([level, colour]) =>
-      el("span", { class: "dock-key-item" }, el("span", { class: "dock-key-dot", style: { background: colour }, "aria-hidden": "true" }), DOCK_KEY_LABELS[level])));
+    el("span", { class: "dock-key-row" },
+      layers.trains && zoom >= SHOWN_FROM_ZOOM.trains ? item(el("span", { class: "dock-key-lines", "aria-hidden": "true" }, lines.slice(0, 3).map((l) => dot(l.color))), "Train") : null,
+      layers.buses && vehicles ? [
+        item(dot(SURFACE_COLOURS.bus), "Bus"),
+        item(dot(SURFACE_COLOURS.streetcar), "Streetcar"),
+        item(dot(BUNCH_COLOUR, "ring"), "Bunched")] : null,
+      layers.access && zoom >= 11.5 ? item(dot(OUTAGE_COLOUR, "square"), "Elevator out") : null,
+      layers.buses && !vehicles ? el("span", {}, "Zoom in to see buses") : null),
+    layers.bikes && zoom >= 13 ? el("span", { class: "dock-key-row" },
+      el("span", { class: "dock-key-title" }, mapState.mode === "bikes" ? "Bikes" : "Open docks"),
+      Object.entries(DOCK_COLOURS).map(([level, colour]) => item(dot(colour), DOCK_KEY_LABELS[level]))) : null);
 }
 
 function applyLayerToggles(map) {
@@ -771,7 +783,7 @@ async function renderMap(focusKey) {
   const planButton = el("button", { type: "button", class: "map-fab plan", "aria-label": "Directions", title: "Directions", hidden: "hidden" }, iconSvg("directions", { size: 22 }));
   const layersButton = el("button", { type: "button", class: "map-tool", "aria-label": "Layers and legend", "aria-expanded": "false", "aria-controls": "map-layers", title: "Layers and legend" }, iconSvg("layers", { size: 22 }));
   const layersPanel = el("aside", { class: "map-panel", id: "map-layers", "aria-label": "Layers and legend", hidden: "hidden" });
-  const safetyButton = el("button", { type: "button", class: "map-tool", "aria-label": "Safety", "aria-expanded": "false", "aria-controls": "map-safety", title: "Safety" }, iconSvg("shield", { size: 22 }));
+  const safetyButton = el("button", { type: "button", class: "map-fab safety", "aria-label": "Safety", "aria-expanded": "false", "aria-controls": "map-safety", title: "Safety" }, iconSvg("shield", { size: 22 }));
   const safetyPanelEl = el("aside", { class: "map-panel safety", id: "map-safety", "aria-label": "Safety", hidden: "hidden" });
   // The transit map and the food map, switched like the light and dark themes.
   const kindButtons = { transit: ["subway", "Transit"], food: ["food", "Food"], city: ["park", "City"], streets: ["traffic", "Streets"], weather: ["cloud", "Weather"] };
@@ -794,11 +806,12 @@ async function renderMap(focusKey) {
   const results = el("ul", { class: "map-results" });
   const modeGroup = el("span", { class: "chip-group", role: "group", "aria-label": "Show Bike Share" });
   const kindChips = el("div", { class: "chips food-kinds", role: "group", "aria-label": "Places to eat shown", hidden: "hidden" });
-  const toolbar = el("div", { class: "map-toolbar" }, el("div", { class: "map-search-row" }, el("div", { class: "map-search-wrap" }, search, results), layersButton, safetyButton), kindSwitch, kindChips, status);
+  const toolbar = el("div", { class: "map-toolbar" }, el("div", { class: "map-search-row" }, el("div", { class: "map-search-wrap" }, search, results), layersButton), kindSwitch, kindChips);
   const guideTop = el("div", { class: "guide-card", "aria-live": "polite" });
   const dockKey = el("div", { class: "dock-key", hidden: "hidden" });
+  const foot = el("div", { class: "map-foot" }, dockKey, status);
   const guideBar = el("div", { class: "guide-bar" });
-  const page = el("div", { class: "map-page" }, container, toolbar, layersPanel, safetyPanelEl, guideTop, guideBar, planButton, locateButton, dockKey, sheet, hasBasemap ? null : el("p", { class: "map-note" }, "Street map not built yet: run the map-tiles tool (docs/map.md)."));
+  const page = el("div", { class: "map-page" }, container, toolbar, layersPanel, safetyPanelEl, guideTop, guideBar, safetyButton, planButton, locateButton, foot, sheet, hasBasemap ? null : el("p", { class: "map-note" }, "Street map not built yet: run the map-tiles tool (docs/map.md)."));
 
   const view = {
     map: null, dockKey, timers: [], watch: null, data, trains, coords: coordsOf(data), sheet, sheetBody, status, me: null, accuracy: 0, selected: null,
