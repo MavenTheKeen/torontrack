@@ -1286,14 +1286,13 @@ details.month[open] > summary { color: var(--text); }
 .commute-time { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
 
 /* The year in data (#/wrapped). */
-.wrapped-grid { list-style: none; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
-.wrapped-card { border-radius: var(--radius-panel); padding: 18px; display: flex; flex-direction: column; gap: 4px; background: var(--night); color: var(--night-ink); }
+.wrapped-grid { list-style: none; padding: 0; margin: 20px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.wrapped-card { border-radius: var(--radius-panel); padding: 20px; display: flex; flex-direction: column; gap: 6px; background: var(--night); color: var(--night-ink); }
 .wrapped-card p { margin: 0; }
-.wrapped-1 { border-top: 6px solid var(--line); }
-.wrapped-0 { border-top: 6px solid var(--sun); }
-.wrapped-2 { border-top: 6px solid var(--sea); }
-.wrapped-kicker { color: var(--night-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
-.wrapped-number { font-family: var(--display); font-size: clamp(1.7rem, 6vw, 2.3rem); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wrapped-0 { --mark: var(--sun); } .wrapped-1 { --mark: #ff7ba3; } .wrapped-2 { --mark: #4fd0b8; }
+@media (min-width: 700px) { .wrapped-card:first-child { grid-column: span 2; } .wrapped-card:first-child .wrapped-number { font-size: 5rem; } }
+.wrapped-kicker { color: var(--night-muted); font-weight: 600; }
+.wrapped-number { font-family: var(--display); font-size: clamp(2.4rem, 10vw, 3rem); font-weight: 700; line-height: 1; color: var(--mark); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .wrapped-text { font-weight: 600; }
 .wrapped-detail { color: var(--night-muted); font-size: 0.82rem; margin-top: 4px !important; }
 
