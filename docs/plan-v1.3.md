@@ -1,0 +1,81 @@
+# Plan for v1.3
+
+Written on 24 December 2026, before any result was seen. Outcomes and decisions are added at
+the end as work proceeds. The rules below are not changed after the hidden data is opened.
+
+## Data
+
+| Data | Source | Note |
+| --- | --- | --- |
+| Subway arrivals, Lines 1, 2 and 4, 10 October to 23 December | The published daily files (`/data`) | Inferred from the TTC's predictions, not observed directly |
+| Streetcar positions from 24 December | The TTC's public feed, recorded by `scripts/streetcar_record.py` | The site's own database holds 90 days of streetcar passages, but reading it means using the live server, which is ruled out |
+| Schedules and shapes | The TTC's published GTFS file | |
+
+The live server is not logged in to or changed. Only its public files and pages are read.
+
+## 1. Delay forecaster
+
+**Split by date, forward in time.**
+
+| Days | Use |
+| --- | --- |
+| 10 October to 22 November | Learning usual times, holds and corrections |
+| 23 November to 5 December | Choosing between versions of the model |
+| 6 to 23 December | Hidden. Opened once, by a separate command, when the model is final |
+
+**What counts as a delay.** Found from arrivals alone, as they were known at the time: a train
+has gone at least 3 minutes over its usual time to the next station, and no train has reached
+that station for at least 3 minutes longer than the usual gap. The forecast is made at that
+moment from arrivals at least 30 seconds old. The TTC's log is not used, because it is
+published weeks later. One delay per line and direction an hour.
+
+**What is forecast.** Over the next 60 minutes in that direction: arrival times of the trains
+already running, and the longest gap at any station from the delay onward.
+
+**Simple guesses,** given the same information:
+- *Nothing happens:* each train keeps its usual time from its last arrival, and no earlier
+  than now.
+- *All late:* the held train and every train behind it are late by the delay so far. A second
+  version adds the typical remaining delay. The better of the two is the one to beat.
+
+**To pass,** on the hidden days, separately for each line: a smaller average miss than both
+guesses on both measures, with the 95% interval of each difference (resampling whole days)
+entirely on the model's side. A line that fails shows no forecast.
+
+**My trip.** Trips between random stations on Lines 1 and 2 at random times, on the hidden
+days, half of them starting during a delay. The trains that ran decide when the trip would
+have ended. Compared with the current planner's rules (scheduled time plus its 90th
+percentile buffer, `web/ontime.py`):
+- on-time rate against a requested arrival time;
+- extra waiting: minutes spent early at the destination or on platforms;
+- false alarms: told to change route or leave earlier when the usual plan would have done as
+  well.
+
+To pass: an on-time rate no more than one percentage point lower with less extra waiting, or
+a higher rate with no more waiting; a suggested other route must be faster more often than
+slower; and the range stated as 80% must hold 75% to 90% of the time.
+
+**Checks on the page.** The forecast runs in the browser, from a small file of learned times
+and the measured arrivals the site already serves. The code that is tested is the code that
+visitors run.
+
+## 2. Streetcar bunching lab
+
+504 King first. Two streetcars are bunched when one follows the other by under a quarter of
+the usual gap, or under 90 seconds. A model started from positions at the beginning of an
+hour must reproduce, on days it has not seen, the share of bunched arrivals by stop and hour:
+closer than both the route's average share and the same stop and hour on earlier days.
+
+Needed: at least 5 full days to learn from and 3 hidden days, regular service. If that cannot
+be had, the lab is recorded as blocked, nothing from it is shown, and parts b to d, which
+depend on it, are not started. The recording and analysis scripts are kept so that it can
+continue.
+
+If it passes, each route is tested in the same way, then holding, short turns, spacing and
+extra cars are compared by waiting time saved. Analysis runs offline; the site would only
+serve a saved file.
+
+## 3. Release page
+
+README, features, screenshots, a short GIF and release notes for v1.3, covering what is live
+or has passed, and nothing that failed or is hidden. Not published or tagged.
