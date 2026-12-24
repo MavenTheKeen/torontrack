@@ -54,7 +54,10 @@ jobs:
           retention-days: 14
       - name: Audit installed application and dbt dependencies
         run: |
-          uv tool run --from pip-audit==2.9.0 pip-audit --path .venv/lib/python3.12/site-packages
+          # GHSA-rr9w-vmjp-9cg9 (Pillow, ImageMath) has no fixed release yet, and this
+          # project does not use ImageMath. Remove the exception on upgrading to Pillow 13.1.0.
+          uv tool run --from pip-audit==2.9.0 pip-audit --path .venv/lib/python3.12/site-packages \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
           uv tool run --from pip-audit==2.9.0 pip-audit --path dbt/.venv/lib/python3.12/site-packages
 
   airflow-import:
