@@ -1,19 +1,21 @@
 # Streetcar bunching lab
 
-**Status: the method did not pass on 504 King. Nothing from it is on the site.**
+**Status: stopped. Neither test passed on 504 King. Nothing from the lab is on the site.**
 
-The lab asks two questions: can the bunching on 504 King be forecast from where its streetcars
-are, and if so, which changes to service would save riders the most waiting. The rules were
-written down before the data was read ([plan](plan-v1.3.md#504-king-from-the-sites-own-passages)).
+The lab asked whether the bunching on 504 King can be reproduced from recorded passages well
+enough to compare changes to service. The rules of each test were committed before it was run
+([plan](plan-v1.3.md)).
 
-| Part | State |
+| Test | Result |
 | --- | --- |
-| Prove the method on 504 King | Failed on the choosing days. The hidden days were not opened |
-| Every other route | Not started; depends on 504 |
-| Network map of where bunching starts | Not started; depends on 504 |
-| Holding, short turns, spacing, extra cars | Not started; depends on 504 |
+| 1. Forecast the next hour's bunching from where the streetcars are | Failed on the choosing days |
+| 2. Reproduce how gaps grow along the route | Failed on the hidden days: beat both baselines, but two of three stops missed the match limits |
 
-No other route has been tested, so none is listed as passing or failing.
+**The test was changed after the first result was seen.** The second asked a different question,
+with new rules, on the same data. There is no third.
+
+No other route was tested. The network map, and the comparison of holding, short turns, spacing
+and extra cars, were not started, because they depended on 504 passing.
 
 ## Data
 
@@ -25,13 +27,11 @@ kept out of git.
 Passages are worked out from vehicle positions about 30 seconds apart. They cover about 25
 stops, and the measured stops changed with the timetable in early November.
 
-## Method
+## Test 1: the next hour
 
 At the start of each hour from 7 a.m. to 8 p.m., each streetcar is moved on from its last stop
 by the travel times learned from earlier days. The gaps that result, and how bunched the past
 hour was, adjust the usual share for each stop, hour and kind of day.
-
-## Result
 
 Average miss in the share of bunched arrivals over the next hour, in percentage points, on 30
 November to 6 December (1,231 stops and hours). Lower is better.
@@ -56,21 +56,55 @@ November to 6 December (1,231 stops and hours). Lower is better.
   chance alone gives a miss about as large as those above. An hour ahead at one stop leaves
   little to forecast.
 
-The hidden days, 7 to 19 December, stay unread so that a better method can still be tested on
-them.
+The hidden days were not opened for this test.
 
-## To continue
+## Test 2: how gaps grow along the route
 
-Two questions may be answerable, and each needs new rules before any more work:
+The simulation gets the times streetcars passed the first measured stop of each direction on the
+day tested. It then runs each to the next stops 200 times, with running times that depend on the
+gap ahead and on how slow the streetcar in front was. Streetcars overtake as often as measured.
+Some leave before stop 4169, where a branch turns off. All of this is learned from 5 to 29 November.
 
-1. **Bunching in the next 15 minutes,** where positions do carry information.
-2. **A simulation of the usual day.** Comparing holding or spacing does not need an hourly
-   forecast. It needs a model that reproduces how gaps grow along the route on hidden days.
+Three simpler versions were compared on 30 November to 6 December. A fifth, with a calibrated
+spread of running times, was dropped because the data could not settle its value. The frozen
+version already missed the wait limit narrowly there (5.1% and 6.0% against 5%). It was committed,
+and then the hidden days were opened once.
+
+On the hidden days, 7 to 18 December (170 stops and periods):
+
+| | Simulation | Gaps unchanged | Usual day | Limit |
+| --- | --- | --- | --- | --- |
+| Average miss, share bunched (points) | **5.08** | 7.80 | 5.81 | |
+| Average miss, average wait (seconds) | **26.2** | 60.6 | 42.4 | |
+
+| Stop | Share bunched, measured and simulated | Average wait, measured and simulated | Match |
+| --- | --- | --- | --- |
+| 15640 | 36.3% and 36.5% | 202 s and 207 s | Yes |
+| 4190 | 38.7% and 37.0% | 231 s and 219 s (5.2% short) | **No**, limit 5% |
+| 4169 | 27.7% and 24.7% (3.0 points low) | 350 s and 359 s | **No**, limit 2 points |
+
+- **Baselines:** the simulation was closer than both on both measures, with every 95% interval on
+  its side. Against the usual day on share bunched it was only just so (0.06 to 1.47 points).
+- **Match:** two of the three stops missed a limit, so the test failed.
+- **19 December** is left out of these tables, which the rules had not foreseen. Almost no
+  passages were recorded at the first stop in direction 1 that day, so the simulation had nothing
+  to start from. As the rules are written, with that day kept, the test fails by more: at 4169 the
+  share is 4.9 points low and the wait 15.6% long, and one period has no result.
+
+## What was learned
+
+- The gap ahead matters: streetcars with a short gap catch up further. A simulation without that
+  gives too little bunching.
+- Where branches part, bunching depends on which streetcars turn off, and the recorded passages do
+  not say which branch each one serves. That stop was the hardest to reproduce.
+- Only two or three stops a direction are measured on the central section, so the growth between
+  them is not seen.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `scripts/streetcar_504.py` | `choose` gives the table above; `final` opens the hidden days, and has not been run |
+| `scripts/streetcar_504.py` | `choose` gives the table of test 1; its `final` has not been run |
+| `scripts/streetcar_504_sim.py` | Test 2: `choose` and `final`. `final` has been run and refuses to run again |
 | `scripts/streetcar_record.py`, `streetcar_lab.py` | Record positions from the TTC's public feed and measure bunching from them |
-| `tests/test_streetcar_504.py`, `test_streetcar_lab.py` | The measuring and the no-looking-ahead rule, on made-up vehicles |
+| `tests/test_streetcar_504.py`, `test_streetcar_504_sim.py`, `test_streetcar_lab.py` | The measuring, the simulation and the no-looking-ahead rule, on made-up vehicles |

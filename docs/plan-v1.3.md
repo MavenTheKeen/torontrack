@@ -200,3 +200,7 @@ within 2 percentage points of the measured one, and the simulated average wait w
 **To pass,** on the hidden days: a match at all three stops on both measures, and a smaller
 average miss (weighted by gaps) than each baseline on both measures, with the 95% interval of each
 difference, resampling whole days, entirely on the simulation's side.
+
+**Outcome:** failed on the hidden days, opened once. The simulation beat both baselines on both
+measures, but stops 4190 and 4169 missed the match limits. The streetcar lab stops here. Figures:
+[streetcar lab](streetcar-lab.md).
