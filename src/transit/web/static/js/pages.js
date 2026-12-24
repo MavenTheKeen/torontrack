@@ -41,7 +41,7 @@ function ageText(seconds) {
 function healthCard(title, status, ...body) {
   // One row a check; anything not healthy is open from the start.
   const fold = disclosure(`check-${title}`, el("span", { class: "fold-label" }, title), healthPill(status), body);
-  if (status !== "healthy" && fold.tagName === "DETAILS") fold.open = true;
+  if (status !== "ok" && fold.tagName === "DETAILS") fold.open = true;
   return fold;
 }
 
@@ -83,7 +83,7 @@ async function renderPipeline() {
   return [
     el("h1", {}, "Pipeline status"),
     el("section", { class: "answer" },
-      el("h2", {}, data.overall === "healthy" ? "Every feed and load is up to date" : "Some data may be out of date"),
+      el("h2", {}, data.overall === "ok" ? "Every feed and load is up to date" : data.overall === "delayed" ? "Some data is running late" : "Some data may be out of date"),
       el("p", {}, healthPill(data.overall))),
     uptimeSection(uptime && uptime.uptime),
     el("h2", {}, "TTC realtime feeds"),
