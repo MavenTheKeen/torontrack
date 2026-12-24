@@ -468,6 +468,24 @@ def train(database_url: str, today: date | None = None) -> dict:
     return result
 
 
+def live_accuracy(conn, kind: str = KIND) -> dict | None:
+    """How far the live model's arrival times were off on its test day, in seconds on
+    average, beside TTC's countdown."""
+    row = conn.execute(
+        """SELECT test_date, metrics -> 'live' AS measured FROM forecast.models
+           WHERE kind = %s AND status = 'live' ORDER BY model_id DESC LIMIT 1""",
+        (kind,),
+    ).fetchone()
+    if not row or not row["measured"]:
+        return None
+    measured = row["measured"]
+    return {
+        "test_date": row["test_date"],
+        "mae": measured.get("mae"),
+        "ttc_mae": measured.get("ttc_mae"),
+    }
+
+
 def summary(conn, kind: str = KIND, method: str = METHOD, days: int = 60) -> dict:
     """The live model, recent models and the daily record of one kind, for /api/forecast."""
     models = conn.execute(

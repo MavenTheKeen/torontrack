@@ -1,5 +1,5 @@
 "use strict";
-// Shared helpers, saved items, notifications and the Status page.
+// Shared helpers, saved items, notifications and the weather card.
 // One of the site's scripts, loaded in order by index.html; they share one scope.
 
 // Plain DOM rendering. All API text goes through textContent, never innerHTML.
@@ -22,7 +22,6 @@ const STATUS_ICONS = {
 };
 // Long TTC notices fold away so the status page stays scannable.
 const DESCRIPTION_SHOWN = 160;
-const NOTICES_SHOWN = 2;
 let lines = [];
 let stationLines = new Map();
 let renderSeq = 0;
@@ -139,22 +138,6 @@ function statusDetails(status) {
   ];
 }
 
-// One subway line on the Status page: a calm line is one row; a line with a problem opens
-// up to show TTC's message and anything this site detected.
-function statusLineCard(status, hours) {
-  const calm = status.status === "normal" && !status.detected;
-  const card = el("li", { class: `line-card board-row ${calm ? "calm" : "trouble"}` },
-    el("div", { class: "line-card-head" },
-      badge(status.line, { link: false }),
-      el("a", { class: "name", href: `#/line/${status.line}` }, status.name),
-      el("span", { class: "chevron", "aria-hidden": "true" }, "›")),
-    el("p", { class: "status-line" }, statusPill(status.status, status.label), calm ? null : el("span", { class: "source" }, "Reported by TTC")),
-    calm ? null : statusDetails(status).slice(1),
-    hours && hours.length ? el("div", { class: "heat-strip mini", "aria-label": "Reliability by hour today" }, hourCells(hours)) : null);
-  card.style.setProperty("--line-colour", lineColour(status.line));
-  return card;
-}
-
 // Match "bloor yonge" to "Bloor-Yonge" and "queens park" to "Queen's Park".
 function searchKey(text) {
   return text.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -163,7 +146,7 @@ function searchKey(text) {
 function stationSearch(stations) {
   const search = el("input", {
     type: "search", id: "station-search", autocomplete: "off", enterkeyhint: "go",
-    placeholder: "e.g. Union, Bloor-Yonge", "aria-controls": "station-results",
+    placeholder: "Find a station", "aria-controls": "station-results",
     "aria-describedby": "station-count",
   });
   const count = el("p", { class: "sr-only", id: "station-count", "aria-live": "polite" });
@@ -182,43 +165,7 @@ function stationSearch(stations) {
   search.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && matches.length) location.hash = `#/station/${matches[0].key}`;
   });
-  return [el("label", { for: "station-search" }, "Find a station"), search, count, results];
-}
-
-function networkSummary(lineData, alertData) {
-  const statuses = lineData.lines.map((l) => l.status);
-  // A line whose status TTC does not report is not counted as affected; it is named below.
-  const unknown = statuses.filter((s) => s.status === "unknown" && !s.detected).length;
-  const affected = statuses.filter((s) => !["normal", "unknown"].includes(s.status) || s.detected);
-  const ok = !affected.length;
-  return el(
-    "section",
-    { class: `summary ${ok ? "ok" : "issues"}` },
-    el(
-      "h1",
-      {},
-      el("span", { class: "state-icon", "aria-hidden": "true" }, ok ? "✓" : "!"),
-      ok
-        ? unknown ? "Subway: no problems reported" : "Subway: all lines running normally"
-        : `Subway: ${affected.length} of ${statuses.length} lines affected`,
-    ),
-    el(
-      "p",
-      { class: "muted" },
-      `${plural(alertData.active.length, "active alert", "active alerts")} · ${plural(alertData.accessibility.length, "elevator or escalator", "elevators or escalators")} out of service`
-        + (unknown ? ` · ${plural(unknown, "line", "lines")} without a current status` : ""),
-    ),
-  );
-}
-
-// Active alerts, less those already shown word for word as a line's status above.
-function activeAlerts(active, lines) {
-  if (!active.length) return el("p", { class: "muted" }, "No active subway or light rail alerts.");
-  const shown = new Set(lines.map((l) => l.status.summary).filter(Boolean));
-  const rest = active.filter((a) => !shown.has(a.header));
-  return rest.length
-    ? rest.map(alertCard)
-    : el("p", { class: "muted" }, active.length === 1 ? "The active alert is shown with its line above." : "The active alerts are shown with their lines above.");
+  return [el("label", { class: "sr-only", for: "station-search" }, "Find a station"), search, count, results];
 }
 
 // Saved stations, stops and lines, kept only in this browser: no account, nothing sent.
@@ -626,98 +573,4 @@ function outsideCard(today, air) {
       : today ? el("p", { class: "muted small" }, "Nothing to plan around: mild, dry and calm for the next 12 hours.") : null,
     main ? airPanel(main, air.forecast) : null,
     el("p", { class: "muted small" }, "Environment and Climate Change Canada forecast for the next 12 hours; air quality on the Air Quality Health Index, 1 to 10+."));
-}
-
-// In-page sections of the Status page, so a phone can jump past the line list.
-function statusJump(sections) {
-  // The router owns the hash, so these scroll rather than navigate.
-  const jump = (event, id) => {
-    event.preventDefault();
-    const target = document.getElementById(id);
-    if (!target) return;
-    target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    target.querySelector("h2")?.setAttribute("tabindex", "-1");
-    target.querySelector("h2")?.focus({ preventScroll: true });
-  };
-  return el("nav", { class: "status-jump", "aria-label": "Sections of this page" },
-    sections.filter(Boolean).map(([id, label, count]) => {
-      const link = el("a", { href: `#/`, "data-jump": id }, label, count ? el("span", { class: "count" }, String(count)) : null);
-      link.addEventListener("click", (event) => jump(event, id));
-      return link;
-    }));
-}
-
-// The site's running total of records, ticking at the collection rate (renderData).
-function dataStrip(data) {
-  const since = data.collecting_since ? new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Toronto" }).format(new Date(data.collecting_since)) : null;
-  return el("a", { class: "data-strip", href: "#/data" },
-    el("span", { class: "data-strip-number" }, tickingCount(data.total_rows, data.collected_per_day)),
-    el("span", { class: "data-strip-label" }, "records of Toronto transit and city data, and counting"),
-    el("span", { class: "data-strip-meta" }, `+${numberFmt.format(data.collected_per_day)} a day${since ? ` · collecting since ${since}` : ""} · See the data →`));
-}
-
-// Service outside its learned normal right now (transit.normal_service). Shown only when
-// something is.
-function unusualCard(data) {
-  if (!data || (!data.subway.length && !data.routes.length)) return null;
-  const mins = (s) => Math.round(s / 60);
-  return el("div", { class: "card unusual" },
-    el("h3", {}, "Running unusually now"),
-    el("ul", { class: "plain" },
-      data.subway.map((u) => el("li", {}, badge(u.line, { small: true }), ` Towards ${u.towards}: a ${mins(u.seconds)}-minute gap between ${u.behind} and ${u.ahead}. At this hour gaps are usually ${mins(u.usual_seconds)} minutes and rarely over ${mins(u.rare_seconds)}.`)),
-      data.routes.map((r) => el("li", {}, el("span", { class: "route-pill bus" }, r.short_name), ` Streets on this route are running at ${Math.round(100 * r.ratio)}% of their usual speed for the hour.`))),
-    el("p", { class: "muted small" }, "Compared with what the site has measured at this hour over the last four weeks. ", el("a", { href: "#/forecast" }, "How the site learns")));
-}
-
-async function renderHome() {
-  const [lineData, alertData, airData, weatherData, rel, dataTotals, unusual] = await Promise.all([api("/api/lines"), api("/api/alerts"), api("/api/air").catch(() => null), api("/api/weather/today").catch(() => null), api("/api/reliability").catch(() => null), api("/api/data").catch(() => null), api("/api/unusual").catch(() => null)]);
-  const hourly = rel && rel.available ? rel.hourly : {};
-  const accessibility = alertData.accessibility;
-  const saved = await savedSection(lineData);
-  const outside = outsideCard(weatherData && weatherData.today, airData && airData.air);
-  const section = (id, ...children) => el("section", { class: "status-section", id }, children);
-  return [
-    networkSummary(lineData, alertData),
-    statusJump([
-      outside ? ["outside", "Outside"] : null,
-      ["lines", "Lines"],
-      ["alerts", "Alerts", alertData.active.length],
-      ["closures", "Closures", alertData.upcoming.length],
-      ["elevators", "Elevators", accessibility.length],
-    ]),
-    el("div", { class: "status-extras" }, dataTotals ? dataStrip(dataTotals) : null, wrappedStrip()),
-    staleNotice(alertData.alerts_as_of, "TTC alerts"),
-    outside,
-    saved,
-    section("lines",
-      el("h2", {}, "Subway lines"),
-      el("ul", { class: "line-cards" }, lineData.lines.map((l) => statusLineCard(l.status, hourly[l.status.line]))),
-      unusualCard(unusual),
-      Object.keys(hourly).length ? el("p", { class: "muted small" }, "Squares: today's service hour by hour, green when trains came as scheduled. ", el("a", { href: "#/reliability" }, "Reliability")) : null),
-    section("find", stationSearch(lineData.stations)),
-    section("alerts",
-      el("h2", {}, "Active alerts"),
-      activeAlerts(alertData.active, lineData.lines)),
-    section("closures",
-      el("h2", { class: "with-link" }, "Planned closures and notices",
-        el("a", { class: "small", href: `webcal://${location.host}/calendar/closures.ics` }, "Add to calendar")),
-      alertData.upcoming.length
-        ? [
-            alertData.upcoming.slice(0, NOTICES_SHOWN).map(alertCard),
-            alertData.upcoming.length > NOTICES_SHOWN
-              ? el("details", { class: "more", "data-key": "more-notices" }, el("summary", {}, `Show ${alertData.upcoming.length - NOTICES_SHOWN} more`), alertData.upcoming.slice(NOTICES_SHOWN).map(alertCard))
-              : null,
-          ]
-        : el("p", { class: "muted" }, "None announced.")),
-    section("elevators",
-      el("h2", {}, "Elevators and escalators"),
-      accessibility.length
-        ? el(
-            "details",
-            { class: "card", "data-key": "home-accessibility" },
-            el("summary", {}, `${accessibility.length} out of service`),
-            el("ul", { class: "plain" }, accessibility.map((a) => el("li", {}, a.header))),
-          )
-        : el("p", { class: "muted" }, "No outages reported.")),
-  ];
 }

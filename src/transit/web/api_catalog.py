@@ -58,6 +58,7 @@ ENDPOINTS: list[tuple[str, str, str, str]] = [
     ("This site", "/api/pipeline", "/api/pipeline", "Each source's freshness and status, as on the Pipeline status page."),
     ("This site", "/api/uptime", "/api/uptime", "The site's own availability by day."),
     ("This site", "/api/data", "/api/data", "Records collected per source, database size and growth."),
+    ("This site", "/api/highlights", "/api/highlights", "A few measured figures: gaps between trains measured, arrival forecast accuracy and availability."),
     ("This site", "/api/stats", "/api/stats", "Project totals."),
     ("This site", "/api/datasets", "/api/datasets", "The open-data files: daily Parquet and CSV, with column descriptions."),
     ("This site", "/api/catalog", "/api/catalog", "This list of endpoints."),

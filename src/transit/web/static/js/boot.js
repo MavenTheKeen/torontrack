@@ -136,13 +136,11 @@ async function renderWrapped() {
   ];
 }
 
-// The Wrapped link on the Status page, in December and early January.
-function wrappedStrip() {
+// The year the Status page links to, in December and early January; otherwise null.
+function wrappedSeason() {
   const now = new Date();
-  const show = now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() < 15);
-  if (!show) return null;
-  const year = now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1;
-  return el("a", { class: "wrapped-strip", href: "#/wrapped" }, el("strong", {}, `Toronto transit in ${year}`), el("span", {}, "The year in data →"));
+  if (now.getMonth() === 11) return now.getFullYear();
+  return now.getMonth() === 0 && now.getDate() < 15 ? now.getFullYear() - 1 : null;
 }
 
 // More (#/explore): every part of the site past the four main tabs, in one place.

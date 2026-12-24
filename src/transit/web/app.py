@@ -561,10 +561,21 @@ def create_app(
     @app.get("/api/lines")
     def lines():
         def build(conn, now):
-            static, _, _, statuses = overview(conn, now)
+            static, _, alerts, statuses = overview(conn, now)
             by_line = {s["line"]: s for s in statuses}
+            disruptions = queries.line_disruptions(static["network"], alerts)
             return {
-                "lines": [{**line, "status": by_line[line["id"]]} for line in static["lines"]],
+                "lines": [
+                    {
+                        **line,
+                        "status": by_line[line["id"]],
+                        # Station keys in order, and the stretches alerts cover, as indexes
+                        # into them: the Status page's line diagram.
+                        "stations": static["network"]["keys"].get(line["id"], []),
+                        "disruptions": disruptions.get(line["id"], []),
+                    }
+                    for line in static["lines"]
+                ],
                 "stations": static["stations"],
             }
 
@@ -819,8 +830,10 @@ def create_app(
                         day,
                         now,
                     ):
-                        u["behind"] = stations[round(u.pop("from_position"))]["name"]
-                        u["ahead"] = stations[round(u.pop("to_position"))]["name"]
+                        behind = stations[round(u.pop("from_position"))]
+                        ahead = stations[round(u.pop("to_position"))]
+                        u["behind"], u["ahead"] = behind["name"], ahead["name"]
+                        u["station_keys"] = [behind["key"], ahead["key"]]
                         gaps.append(u)
             try:
                 segments = traffic_ratios.get(
@@ -1757,6 +1770,27 @@ def create_app(
             return tracker
 
         return cached("data", build)
+
+    @app.get("/api/highlights")
+    def highlights():
+        """A few measured figures for the Status page: gaps between trains measured, the
+        live arrival model against TTC's countdown, and the site's availability."""
+
+        def build(conn, now):
+            def part(read):
+                try:
+                    with conn.transaction():
+                        return read()
+                except psycopg.errors.UndefinedTable:  # Before that part's first build.
+                    return None
+
+            return {
+                "headways": part(lambda: queries.headway_coverage(conn)),
+                "forecast": part(lambda: forecast.live_accuracy(conn)),
+                "uptime": part(lambda: uptime.daily(conn, now)),
+            }
+
+        return cached("highlights", build, store=slow)
 
     @app.get("/api/stats")
     def project_stats():
