@@ -739,6 +739,24 @@ def test_last_trains_answers_for_the_service_day_under_way_after_midnight():
     assert status == [422, 500, 500]
 
 
+def test_a_body_asked_for_while_it_is_being_encoded_is_still_served(monkeypatch):
+    # The second request arrives between the encoding and the tag.
+    from transit.web import app as web
+
+    entry, during, sha256 = web.Encoded({"rows": [1]}), [], web.hashlib.sha256
+
+    def slow(body):
+        if not during:
+            during.append(None)
+            during[0] = entry.response()
+        return sha256(body)
+
+    monkeypatch.setattr(web.hashlib, "sha256", slow)
+    first = entry.response()
+    assert during[0].body == first.body == b'{"rows":[1]}'
+    assert during[0].headers["etag"] == first.headers["etag"]
+
+
 def test_a_body_the_browser_already_has_is_not_sent_again():
     from fastapi import FastAPI
     from fastapi.middleware.gzip import GZipMiddleware
