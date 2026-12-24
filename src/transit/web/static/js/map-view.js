@@ -705,18 +705,29 @@ async function renderStop(id) {
   return [
     el("p", { class: "eyebrow" }, stopKicker(data.stop)),
     titleRow(el("h1", {}, data.stop.name), "stop", id, data.stop.name),
-    el("h2", {}, "Next vehicles (estimated)"),
-    el("div", { class: "card" }, stopArrivals(data)),
+    el("h2", {}, "Next vehicles"),
+    el("div", { class: "card stop-next" }, stopArrivals(data)),
     el("p", { class: "muted small" }, `${estimateNote(id)} They assume the vehicle keeps the schedule's pace.`),
     el("h2", {}, "Routes at this stop"),
     el(
       "ul",
-      { class: "card plain-list" },
+      { class: "card plain-list routes-here" },
       routes.map((r) => el("li", {}, el("span", { class: "with-badge" }, el("span", { class: `route-pill ${r.mode}` }, r.short_name), el("span", {}, `${r.long_name} towards ${r.towards.join(" or ")}`)))),
     ),
     stopTraffic(traffic, routes),
     el("p", {}, el("a", { href: `#/map` }, "Open the map")),
   ];
+}
+
+// Routes that share the last few stops have the same figures: one row for them all.
+function sameStretch(routes) {
+  const rows = new Map();
+  for (const t of routes) {
+    const key = [t.metres, t.minutes, t.usual_minutes].join();
+    if (rows.has(key)) rows.get(key)[1].push(t.route);
+    else rows.set(key, [t, [t.route]]);
+  }
+  return [...rows.values()];
 }
 
 // The street on the way in: how fast buses covered the last few stops before this one,
@@ -729,14 +740,14 @@ function stopTraffic(traffic, routes) {
   };
   return [
     el("h2", {}, "Traffic on the way in"),
-    el("ul", { class: "card plain-list" }, traffic.routes.map((t) => {
+    el("ul", { class: "card plain-list" }, sameStretch(traffic.routes).map(([t, ids]) => {
       const pct = Math.round((1 / t.ratio - 1) * 100);
       const pace = pct >= 5 ? `taking ${pct}% longer than usual` : pct <= -5 ? `${-pct}% quicker than usual` : "about the usual pace";
       const slow = t.slowest.ratio && t.slowest.ratio < 0.75 && t.slowest.from_name
         ? `Slowest: ${t.slowest.from_name} to ${t.slowest.to_name}.` : "";
       return el("li", {},
-        el("span", { class: "with-badge" }, pill(t.route),
-          el("span", {}, `Towards ${t.towards}: ${pace}, ${t.minutes} min over the last ${(t.metres / 1000).toFixed(1)} km (usually ${t.usual_minutes}).`)),
+        el("span", { class: "with-badge" }, ids.map(pill),
+          el("span", {}, `${ids.length > 1 ? "On the same streets" : `Towards ${t.towards}`}: ${pace}, ${t.minutes} min over the last ${(t.metres / 1000).toFixed(1)} km (usually ${t.usual_minutes}).`)),
         slow ? el("p", { class: "muted small" }, slow) : null);
     })),
     el("p", { class: "muted small" }, "Measured from bus and streetcar positions over the last half hour."),
