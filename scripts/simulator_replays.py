@@ -320,7 +320,8 @@ def chart(result: dict, names: list[str], path: Path) -> None:
         for i in range(0, n):
             if i in (0, n - 1, result["station"]) or i % 6 == 0:
                 out.append(f'<path d="M{x0} {y(i):.1f}h{wide}" stroke="#2c375f"/>')
-                if panel == 0 and (abs(i - result["station"]) > 1 or i == result["station"]):
+                beside = i != result["station"] and abs(i - result["station"]) < 2
+                if panel == 0 and not beside and i != n - 2:
                     colour = "#ff9dbb" if i == result["station"] else "#a9b4d2"
                     out.append(
                         f'<text x="{left - 8}" y="{y(i) + 4:.1f}" text-anchor="end" '
@@ -332,11 +333,19 @@ def chart(result: dict, names: list[str], path: Path) -> None:
         )
         before = [e for e in result["_events"]["actual"] if e["t"] <= t0]
         events = before + [e for e in result["_events"][key] if e["t"] > t0]
-        runs: dict[str, list] = {}
+        # A train back at the start of the line is on a new trip: a new line on the chart.
+        trips: list[list] = []
+        latest: dict[str, tuple] = {}
         for e in sorted(events, key=lambda e: e["t"]):
-            if e["d"] == d and start <= e["t"] <= start + span:
-                runs.setdefault(e["train"], []).append((x(e["t"]), y(e["station"])))
-        for points in runs.values():
+            if e["d"] != d or not start <= e["t"] <= start + span:
+                continue
+            trip, station = latest.get(e["train"], (None, None))
+            if trip is None or (e["station"] - station) * (-1 if d else 1) < 0:
+                trip = []
+                trips.append(trip)
+            trip.append((x(e["t"]), y(e["station"])))
+            latest[e["train"]] = (trip, e["station"])
+        for points in trips:
             line = " ".join(f"{a:.1f},{b:.1f}" for a, b in points)
             out.append(
                 f'<polyline points="{line}" fill="none" stroke="#d5c82b" stroke-width="1.5"/>'
@@ -370,7 +379,7 @@ def main() -> None:
     network = get("/api/map")
     track = next(line for line in network["lines"] if line["id"] == "1")
     title = {s["key"]: s["name"] for s in network["stations"]}
-    names = [title[k] for k in track["stations"]]
+    names = [title[k].replace(" Metropolitan Centre", "") for k in track["stations"]]
     found = candidates(track["stations"])
     order = random.Random(SEED).sample(range(len(found)), len(found))
     drawn, others = order[:DRAWN], order[DRAWN : DRAWN + TUNING]
