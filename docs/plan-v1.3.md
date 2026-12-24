@@ -119,7 +119,8 @@ What would unblock it: [streetcar lab](streetcar-lab.md).
 | 3. Release page | README, features, screenshots, GIF and draft release notes updated. Not tagged or published |
 
 The planner and guidance screenshots were not retaken. On 24 December 2026 the live planner
-returned only walking for trips within Toronto, while GO Transit and MiWay trips worked.
+returned only walking for trips within Toronto, while GO Transit and MiWay trips worked. The cause
+and the fix are on a separate branch, `fix/planner-stale-timetables`.
 
 ## 504 King, from the site's own passages
 
