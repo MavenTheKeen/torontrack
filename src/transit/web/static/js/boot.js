@@ -76,7 +76,7 @@ setInterval(() => {
   }
 }, 1000);
 
-const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", forecast: "Arrival forecasts", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "Explore" };
+const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", forecast: "Arrival forecasts", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "Explore", simulator: "Line 1 simulator" };
 
 async function renderData() {
   const data = await api("/api/data");
@@ -160,6 +160,7 @@ const EXPLORE = [
     ["#/reliability/report", null, "Long-term report", "Reliability since collection began, compared with TTC's own delay log."],
     ["#/reliability/card", null, "Monthly report card", "A grade for each month of subway, bus and elevator service."],
     ["#/reliability/replay", null, "Day replay", "Every train on a line over three hours of any day in the last 90, with the long gaps marked."],
+    ["#/simulator", null, "Line 1 simulator", "Stop a train on a 3D Line 1 and watch the gap, the bunching and the crowds spread down the line."],
   ]],
   ["The data", [
     ["#/forecast", null, "Arrival forecasts", "Torontrack's own subway arrival times, and how they do against TTC's countdown each day."],
@@ -198,10 +199,10 @@ function renderExplore() {
 }
 
 // Pages reached from Explore keep its tab marked.
-const EXPLORE_KINDS = new Set(["explore", "findings", "wrapped", "data", "pipeline", "developers", "replay"]);
+const EXPLORE_KINDS = new Set(["explore", "findings", "wrapped", "data", "pipeline", "developers", "replay", "simulator"]);
 
 // One count per page opened, by page name only (ops.page_views); refreshes are not views.
-const COUNTED = new Set(["map", "line", "station", "stop", "reliability", "findings", "events", "pipeline", "data", "wrapped", "explore", "developers", "replay"]);
+const COUNTED = new Set(["map", "line", "station", "stop", "reliability", "findings", "events", "pipeline", "data", "wrapped", "explore", "developers", "replay", "simulator"]);
 
 function countView(kind) {
   const page = COUNTED.has(kind) ? kind : !kind ? "status" : null;
@@ -216,9 +217,11 @@ async function route({ refresh = false } = {}) {
   const seq = ++renderSeq;
   if (!refresh && kind !== "map") {
     mapCleanup();
+    document.body.classList.toggle("sim-mode", kind === "simulator");
     document.body.classList.remove("map-mode"); // Also when leaving before the map loaded.
   }
   const waiting = refresh ? null : setTimeout(() => seq === renderSeq && kind !== "map" && main.replaceChildren(skeleton()), 160);
+  if (kind === "map") document.body.classList.remove("sim-mode");
   if (!refresh && kind === "map" && !activeMap) {
     // The map library and data take a few seconds on a phone; an empty map frame replaces
     // the previous page at once, so that page is not left showing over the map.
@@ -248,6 +251,8 @@ async function route({ refresh = false } = {}) {
     else if (kind === "events") content = await renderEvents(id);
     else if (kind === "findings") content = await renderFindings();
     else if (kind === "forecast") content = await renderForecast();
+    // The simulator and its 3D library load only when it is opened.
+    else if (kind === "simulator") content = await (await import("/static/js/simulator.mjs")).renderSimulator();
     else content = await renderHome();
     clearTimeout(waiting);
     if (seq !== renderSeq) return; // A newer navigation or refresh finished first.
@@ -324,8 +329,9 @@ window.addEventListener("hashchange", () => {
 });
 setInterval(() => {
   // The map refreshes its own layers in place; re-rendering would rebuild it.
-  // The replay shows a past window and may be playing; re-rendering would stop it.
-  if (document.visibilityState !== "visible" || location.hash.startsWith("#/map") || location.hash.startsWith("#/replay") || location.hash.startsWith("#/reliability/replay")) return;
+  // The replay shows a past window and may be playing; re-rendering would stop it, as it
+  // would the simulator.
+  if (document.visibilityState !== "visible" || location.hash.startsWith("#/map") || location.hash.startsWith("#/replay") || location.hash.startsWith("#/reliability/replay") || location.hash.startsWith("#/simulator")) return;
   route({ refresh: true });
 }, REFRESH_MS);
 window.addEventListener("resize", setHeaderHeight);

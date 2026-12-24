@@ -455,7 +455,8 @@ step.
 | `js/map-view.js`, `map-layers.js`, `map-streets.js` | The map: kinds (Transit, Food, City, Streets, Weather), layers, panels, legend. |
 | `motion.js` | Vehicle motion between refreshes (tested from Python with Playwright). |
 | `sw.js` | Service worker: caches the shell; offline copies of saved pages. |
-| `vendor/` | MapLibre GL JS and the PMTiles protocol, served locally. |
+| `js/simulator*.mjs` | The Line 1 simulator, loaded only when it is opened (`docs/simulator.md`). |
+| `vendor/` | MapLibre GL JS, the PMTiles protocol and three.js, served locally. |
 
 Design choices visible in the code:
 
@@ -1036,7 +1037,8 @@ they add, for example `0019_unlogged_current_state.sql`, `0034_site_checks_and_p
 | `manifest.webmanifest`, `icon*.png`, `icon.svg`, `apple-touch-icon.png` | Install-as-app metadata and icons. |
 | `fonts/` | Barlow and Barlow Condensed web fonts with their licence (`OFL.txt`), self-hosted. |
 | `map/fonts/` | Noto Sans glyph ranges used for map labels. |
-| `vendor/maplibre-gl/`, `vendor/pmtiles/` | MapLibre GL JS and the PMTiles protocol, served locally so no CDN is needed. |
+| `js/simulator.mjs`, `js/simulator-engine.mjs`, `js/simulator-scene.mjs` | The Line 1 simulator: its page, its model and its 3D view. |
+| `vendor/maplibre-gl/`, `vendor/pmtiles/`, `vendor/three/` | MapLibre GL JS, the PMTiles protocol and three.js, served locally so no CDN is needed. |
 
 ### 13.4 `dbt`: analytical models
 
@@ -1057,7 +1059,7 @@ they add, for example `0019_unlogged_current_state.sql`, `0034_site_checks_and_p
 | `conftest.py` | Fixtures; the database URL must end in `_test`, and tables are truncated between tests. |
 | `ttc_helpers.py` | Small constructed TTC inputs using real stop IDs and names. |
 | `fixtures/` | Recorded real responses: Bike Share GBFS JSON, a TTC alerts protobuf, an ECCC weather response, each with a README stating its origin. |
-| `test_*.py` (67 files) | One file per module or feature. Names ending in `_integration` need PostgreSQL; `test_motion.py` and `test_pages.py` drive headless Chromium; `test_migrations.py` and `test_readonly_role.py` check the schema and the web role. |
+| `test_*.py` (69 files) | One file per module or feature. Names ending in `_integration` need PostgreSQL; `test_motion.py`, `test_simulator.py` and `test_pages.py` drive headless Chromium; `test_migrations.py` and `test_readonly_role.py` check the schema and the web role. |
 
 ### 13.6 Operations folders
 
