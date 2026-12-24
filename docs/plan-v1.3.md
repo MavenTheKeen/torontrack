@@ -147,3 +147,9 @@ exported without asking again.
   difference (resampling whole days) entirely on the model's side.
 - An hour is left out, for every method, if collection was interrupted for 5 minutes or more. If
   fewer than 5 learning or 3 hidden weekdays remain, the result is blocked, not failed.
+- **Added before the hidden days were opened:** the model must also beat itself without the
+  passages of the past hour, fitted in the same way. Otherwise a pass could come from better
+  averages and not from where the streetcars are.
+
+**Outcome:** failed on the choosing days, so the hidden days were not opened and parts 2b to 2d were
+not started. This replaces the earlier entry for 2a. Figures: [streetcar lab](streetcar-lab.md).

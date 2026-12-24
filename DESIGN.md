@@ -1063,7 +1063,7 @@ they add, for example `0019_unlogged_current_state.sql`, `0034_site_checks_and_p
 | `conftest.py` | Fixtures; the database URL must end in `_test`, and tables are truncated between tests. |
 | `ttc_helpers.py` | Small constructed TTC inputs using real stop IDs and names. |
 | `fixtures/` | Recorded real responses: Bike Share GBFS JSON, a TTC alerts protobuf, an ECCC weather response, each with a README stating its origin. |
-| `test_*.py` (75 files) | One file per module or feature. Names ending in `_integration` need PostgreSQL; `test_motion.py`, `test_simulator.py` and `test_pages.py` drive headless Chromium; `test_migrations.py` and `test_readonly_role.py` check the schema and the web role. |
+| `test_*.py` (76 files) | One file per module or feature. Names ending in `_integration` need PostgreSQL; `test_motion.py`, `test_simulator.py` and `test_pages.py` drive headless Chromium; `test_migrations.py` and `test_readonly_role.py` check the schema and the web role. |
 
 ### 13.6 Operations folders
 
