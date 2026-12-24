@@ -153,3 +153,50 @@ exported without asking again.
 
 **Outcome:** failed on the choosing days, so the hidden days were not opened and parts 2b to 2d were
 not started. This replaces the earlier entry for 2a. Figures: [streetcar lab](streetcar-lab.md).
+
+## 504 King, second and last test: how gaps grow along the route
+
+Written on 24 December 2026, before any simulation was run. **The test was changed after the
+first one failed.** The first asked for a forecast of the next hour. This one asks for what
+comparing holding or spacing needs: given the gaps between streetcars as they start along the
+central part of the route, does a simulation reproduce the gaps further on? The first result
+stays in the report. If this fails, the lab stops. There is no third test.
+
+**Data.** The same export. The measured stops changed on 5 November, so earlier days are not
+used. Of the learning days, only their trips, stops and counts were looked at before writing
+this, and the first test's results.
+
+| Days | Use |
+| --- | --- |
+| 5 to 29 November | Learning |
+| 30 November to 6 December | Choosing between versions |
+| 7 to 19 December | Hidden, still unread. Opened once, when the model is frozen and committed |
+
+**What the simulation gets.** For the day tested, the times streetcars passed the first measured
+stop of each direction (stop 4187 in direction 0, 15637 in direction 1), and nothing measured
+further on. Everything else is learned from the learning days: running times, how they depend on
+the gap ahead, and how many streetcars leave the route before the next stop.
+
+**What is compared.** The stops further on: 15640 in direction 0, 4190 and 4169 in direction 1.
+For each day, stop and period (7 to 10, 10 to 13, 13 to 16, 16 to 19, 19 to 22), the average of 200
+simulated runs against what was measured, on:
+
+1. **share bunched:** gaps under 90 seconds, or under a quarter of the usual gap for the stop,
+   hour and kind of day;
+2. **average wait:** the wait of a rider arriving at a random moment, the sum of the squared
+   gaps over twice their sum.
+
+Periods with collection interrupted for 5 minutes or more, or with fewer than 15 gaps, are left
+out for every method.
+
+**What counts as a match.** Over all hidden days, at each of the three stops: the simulated share
+within 2 percentage points of the measured one, and the simulated average wait within 5%.
+
+**Simple baselines.**
+- *Unchanged:* the gaps at the first stop carry on as they are. The simulation has to show that
+  it reproduces their growth.
+- *Usual day:* the average for the same stop, period and kind of day on the learning days.
+
+**To pass,** on the hidden days: a match at all three stops on both measures, and a smaller
+average miss (weighted by gaps) than each baseline on both measures, with the 95% interval of each
+difference, resampling whole days, entirely on the simulation's side.
