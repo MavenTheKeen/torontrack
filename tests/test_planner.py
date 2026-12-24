@@ -23,6 +23,8 @@ class Client:
 
     def fetch_bytes(self, url, *, host, max_bytes=0, sink=None):
         assert url.startswith(f"https://{host}/")
+        if isinstance(self.bodies[url], Exception):
+            raise self.bodies[url]
         sink.write(self.bodies[url])
         return b""
 
@@ -65,6 +67,66 @@ def test_inputs_are_replaced_only_when_they_change(tmp_path):
     assert not (tmp_path / "toronto.osm.pbf").exists()
 
 
+def test_one_agency_s_missing_file_does_not_hold_back_the_others(tmp_path):
+    """December 2026: York Region Transit's file moved, the download stopped there with an
+    error, and the planner was never told to rebuild with the new TTC timetable."""
+    bodies = source_bodies()
+    planner.prepare(tmp_path, Client(bodies))
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    york = planner.agencies.AGENCIES["yr"].static_url
+    last_good = (tmp_path / "yr-gtfs.zip").read_bytes()
+
+    bodies[planner.STATIC_GTFS_URL] = archive({"routes.txt": "new TTC timetable"})
+    bodies[york] = planner.FetchError("HTTP 404: non-retryable response")
+    result = planner.prepare(tmp_path, Client(bodies))
+
+    # The planner rebuilds when the manifest is rewritten (docker/planner.sh).
+    rewritten = json.loads((tmp_path / "manifest.json").read_text())
+    assert rewritten["files"]["ttc-gtfs.zip"] != manifest["files"]["ttc-gtfs.zip"]
+    assert rewritten["files"]["yr-gtfs.zip"] == manifest["files"]["yr-gtfs.zip"]
+    assert (tmp_path / "ttc-gtfs.zip").read_bytes() == bodies[planner.STATIC_GTFS_URL]
+    assert (tmp_path / "yr-gtfs.zip").read_bytes() == last_good
+    assert result["changed"] is True
+    assert result["failed"] == {"yr-gtfs.zip": "HTTP 404: non-retryable response"}
+
+    # Nothing new the next day: no needless rebuild, and the failure is still reported.
+    text = (tmp_path / "manifest.json").read_text()
+    result = planner.prepare(tmp_path, Client(bodies))
+    assert result["changed"] is False and "yr-gtfs.zip" in result["failed"]
+    assert (tmp_path / "manifest.json").read_text() == text
+
+
+def test_a_point_with_half_a_position_does_not_stop_the_build(tmp_path):
+    """December 2026: one shop inside a station had a latitude and no longitude in the TTC's
+    file, and OpenTripPlanner refused the whole timetable."""
+    header = "stop_id,stop_name,stop_lat,stop_lon,location_type\r\n"
+    good = '1,"King St, at Bay",43.65,-79.38,0\r\n2,Stair,,,3\r\n'
+    bodies = source_bodies()
+    bodies[planner.STATIC_GTFS_URL] = archive(
+        {"routes.txt": "r", "stops.txt": header + good + "3,Shop,-2E-06,,3\r\n4,Stop,43.6,,0\r\n"}
+    )
+    planner.prepare(tmp_path, Client(bodies))
+    with zipfile.ZipFile(tmp_path / "ttc-gtfs.zip") as z:
+        stops = z.read("stops.txt").decode().splitlines()
+        assert z.read("routes.txt") == b"r"
+    # Only a point that may go without a position loses its stray half.
+    assert stops == (header + good + "3,Shop,,,3\r\n4,Stop,43.6,,0\r\n").splitlines()
+    assert planner.prepare(tmp_path, Client(bodies))["changed"] is False
+
+    # A file with nothing to mend is kept byte for byte.
+    bodies[planner.STATIC_GTFS_URL] = archive({"routes.txt": "r", "stops.txt": header + good})
+    planner.prepare(tmp_path, Client(bodies))
+    assert (tmp_path / "ttc-gtfs.zip").read_bytes() == bodies[planner.STATIC_GTFS_URL]
+
+
+def test_a_file_that_was_never_downloaded_is_still_an_error(tmp_path):
+    bodies = source_bodies()
+    bodies[planner.OSM_URL] = planner.FetchError("timed out")
+    with pytest.raises(planner.FetchError, match="timed out"):
+        planner.prepare(tmp_path, Client(bodies))
+    assert not (tmp_path / "manifest.json").exists()
+
+
 def test_an_empty_archive_does_not_replace_a_working_schedule(tmp_path):
     bodies = source_bodies()
     planner.prepare(tmp_path, Client(bodies))
@@ -72,8 +134,9 @@ def test_an_empty_archive_does_not_replace_a_working_schedule(tmp_path):
     manifest = (tmp_path / "manifest.json").read_text()
 
     bodies[planner.STATIC_GTFS_URL] = archive({})
-    with pytest.raises(planner.FetchError, match="not a GTFS archive"):
-        planner.prepare(tmp_path, Client(bodies))
+    result = planner.prepare(tmp_path, Client(bodies))
+    assert result["changed"] is False
+    assert "not a GTFS archive" in result["failed"]["ttc-gtfs.zip"]
     assert (tmp_path / "ttc-gtfs.zip").read_bytes() == good
     assert (tmp_path / "manifest.json").read_text() == manifest
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
