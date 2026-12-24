@@ -180,6 +180,9 @@ export function makeLine({ stations, measures, calibration }) {
   line.cruise = [0, 1].map((d) => line.moving[d].map((seconds, k) => cruiseSpeed(stops[d][k + 1] - stops[d][k], seconds)));
   line.roundTrip = calibration.trip[0] + calibration.trip[1] + 2 * LAYOVER_S + FLEET_SLACK_S;
   line.fleetFor = (headway) => Math.ceil(line.roundTrip / headway);
+  // Usual running time from the start of the line to a point along it.
+  const reached = calibration.run.map((run) => run.reduce((all, s) => [...all, all[all.length - 1] + s], [0]));
+  line.timeAt = (d, pos) => interpolate(stops[d].map((m, k) => [m, reached[d][k]]), pos);
   return line;
 }
 
@@ -277,13 +280,53 @@ export function createSim(line, { time = 8 * 3600, headway = null, warmup = true
   return sim;
 }
 
+// A simulation that starts from given trains instead of a settled service: `trains` are
+// { id, d, pos, at, leaves } with `at` the stop a train stands at or null, and `ready` counts
+// the trains waiting to start at each end. When a stop was last served comes from `log`
+// (arrivals before `t`) or, failing that, from how far on the train ahead is. Riders are the
+// model's own: those who would have gathered since, and a usual load.
+export function createSimFrom(line, { t, trains, ready = [0, 0], log = [], headway = null }) {
+  const sim = createSim(line, { time: t, headway, warmup: false });
+  const past = log.filter((e) => e.t <= t && e.t > t - LOG_S);
+  sim.log = past;
+  const gap = targetHeadway(line, sim);
+  const flows = line.flowsAt(t);
+  for (const d of [0, 1]) {
+    const own = trains.filter((x) => x.d === d).sort((a, b) => b.pos - a.pos);
+    for (const e of past) if (e.d === d) sim.last[d][e.k] = Math.max(sim.last[d][e.k], e.t);
+    for (let k = 0; k < line.n; k++) {
+      if (sim.last[d][k] < 0) {
+        const ahead = own.filter((x) => x.pos >= line.stops[d][k]).pop();
+        if (ahead) sim.last[d][k] = t - (line.timeAt(d, ahead.pos) - line.timeAt(d, line.stops[d][k]));
+      }
+      const since = sim.last[d][k] < 0 ? gap / 2 : t - sim.last[d][k];
+      sim.waiting[d][k] = k < line.n - 1 ? (flows.board[d][k] / 3600) * since : 0;
+    }
+    own.forEach((x, j) => {
+      const standing = x.at !== null && x.at !== undefined;
+      const next = standing ? x.at : Math.max(1, line.stops[d].findIndex((m) => m > x.pos));
+      let load = 0;
+      for (let k = 0; k < next; k++) load = Math.min(CAPACITY, load * (1 - flows.alight[d][k]) + (flows.board[d][k] / 3600) * gap);
+      sim.trains[d].push({
+        id: x.id, pos: x.pos, was: x.pos, next, load, since: null,
+        gap: j ? line.timeAt(d, own[j - 1].pos) - line.timeAt(d, x.pos) : gap,
+        v: standing ? 0 : line.cruise[d][next - 1],
+        at: standing ? x.at : null, dwell: standing ? Math.min(DWELL_MAX_S, Math.max(1, x.leaves || 0)) : 0,
+      });
+    });
+    sim.pool[d] = Array(ready[d]).fill(t);
+    sim.due[d] = sim.last[d][0] < 0 ? t : Math.max(t, sim.last[d][0] + gap);
+  }
+  return sim;
+}
+
 export function targetHeadway(line, sim) {
   return sim.headway || line.headwayAt(sim.t);
 }
 
-export function addIncident(line, sim, { kind, station, direction = 0 }) {
-  const type = INCIDENTS[kind];
-  const incident = { kind, station, direction, from: sim.t, until: sim.t + type.minutes * 60 };
+// `minutes` replaces the kind's own length, for replaying a delay that was logged.
+export function addIncident(line, sim, { kind, station, direction = 0, minutes = INCIDENTS[kind].minutes }) {
+  const incident = { kind, station, direction, from: sim.t, until: sim.t + minutes * 60 };
   sim.incidents.push(incident);
   return incident;
 }

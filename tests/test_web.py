@@ -5,7 +5,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -727,6 +727,16 @@ def test_a_bounded_cache_drops_its_oldest_keys():
     for key in "abc":
         assert cache.get(key, lambda k=key: k.upper()) == key.upper()
     assert list(cache.cache.items) == ["b", "c"]
+
+
+def test_last_trains_answers_for_the_service_day_under_way_after_midnight():
+    # 3 a.m. in Toronto: the 4th's service day has not ended. Without a database an accepted
+    # day fails later, with a 500 rather than a 422.
+    clock = datetime(2026, 12, 5, 8, tzinfo=UTC)
+    app = create_app(Settings("postgresql://127.0.0.1:1/none"), clock=lambda: clock)
+    client = TestClient(app, raise_server_exceptions=False)
+    status = [client.get(f"/api/last-trains?day=2026-12-0{d}").status_code for d in (3, 4, 5)]
+    assert status == [422, 500, 500]
 
 
 def test_a_body_the_browser_already_has_is_not_sent_again():

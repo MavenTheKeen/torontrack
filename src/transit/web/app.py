@@ -1450,7 +1450,9 @@ def create_app(
             wanted = date.fromisoformat(day)
         except ValueError:
             raise HTTPException(status_code=422, detail="day must be a date") from None
-        if wanted not in agenda.window(clock()):
+        # Until 4 a.m. the service day under way is still yesterday's date.
+        now = clock()
+        if wanted not in agenda.window(now) and wanted != queries.service_date(now):
             raise HTTPException(status_code=422, detail="day must be in the next 14 days")
         return last_trains_for(wanted)
 

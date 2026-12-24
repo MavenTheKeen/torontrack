@@ -611,6 +611,8 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
 
   return {
     draw, resize, flyToStation, cameraMoving,
+    // Another day's usual times on the same track.
+    useLine(next) { line = next; },
     showAll: (ms) => flyTo(overview(), ms),
     follow(train) {
       const at = drawn.find((t) => t.d === train.d && t.id === train.id);
