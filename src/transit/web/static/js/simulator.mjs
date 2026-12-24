@@ -26,16 +26,16 @@ export function lastWeekday(now = new Date()) {
 }
 
 async function loadModel() {
-  const day = lastWeekday();
-  const [map, ...replays] = await Promise.allSettled([
-    api("/api/map"),
-    ...[0, 1].flatMap((d) => WINDOWS.map((start) => api(`/api/replay?line=${LINE}&day=${day}&direction=${d}&start=${start}`))),
-  ]);
-  if (map.status !== "fulfilled") throw map.reason;
-  const meta = map.value.lines.find((l) => l.id === LINE);
+  const map = await api("/api/map");
+  // The server's date, not the device's: a wrong clock would ask for a day it does not have.
+  const day = lastWeekday(map.generated_at ? new Date(map.generated_at) : new Date());
+  const replays = await Promise.allSettled(
+    [0, 1].flatMap((d) => WINDOWS.map((start) => api(`/api/replay?line=${LINE}&day=${day}&direction=${d}&start=${start}`))),
+  );
+  const meta = map.lines.find((l) => l.id === LINE);
   if (!meta || !(meta.station_measures || []).length || !(meta.path || []).length) throw new Error("Not found");
   const calibration = calibrate(replays.filter((r) => r.status === "fulfilled").map((r) => r.value), meta.station_measures);
-  const byKey = new Map(map.value.stations.map((s) => [s.key, s]));
+  const byKey = new Map(map.stations.map((s) => [s.key, s]));
   const stations = meta.stations.map((key) => ({ key, name: byKey.get(key)?.name || key }));
   const line = makeLine({ stations, measures: meta.station_measures, calibration });
   // The model's own trip time over a quiet midday, to set beside the measured one.
@@ -43,7 +43,7 @@ async function loadModel() {
   while (check.t < 13 * 3600) step(line, check);
   const trips = check.trips.map((t) => t.reduce((a, b) => a + b, 0) / t.length);
   const complete = replays.every((r) => r.status === "fulfilled");
-  const result = { line, map: map.value, meta, day, trips, measured: calibration.measuredHours.length > 0 };
+  const result = { line, map, meta, day, trips, measured: calibration.measuredHours.length > 0 };
   if (complete) model = result; // A partial load is tried again on the next visit.
   return result;
 }
