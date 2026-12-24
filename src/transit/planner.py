@@ -114,6 +114,28 @@ def _is_gtfs(path: str) -> bool:
         return False
 
 
+def _download(out: Path, name: str, url: str, host: str, max_bytes: int, client: FeedClient):
+    """Download one source beside its file and check it: (temporary file, sha256)."""
+    with tempfile.NamedTemporaryFile(dir=out, prefix=f".{name}.", delete=False) as tmp:
+        try:
+            client.fetch_bytes(url, host=host, max_bytes=max_bytes, sink=tmp)
+            tmp.seek(0)
+            digest = hashlib.file_digest(tmp, "sha256").hexdigest()
+            size = tmp.tell()
+        except BaseException:
+            tmp.close()
+            os.unlink(tmp.name)
+            raise
+    if size == 0:
+        os.unlink(tmp.name)
+        raise FetchError(f"{name} download is empty")
+    # A valid but empty ZIP must not replace a working schedule.
+    if name.endswith(".zip") and not _is_gtfs(tmp.name):
+        os.unlink(tmp.name)
+        raise FetchError(f"{name} download is not a GTFS archive")
+    return tmp, digest
+
+
 def prepare(out: str | os.PathLike, client: FeedClient) -> dict:
     """Download the sources into `out`; {"changed": bool, "files": {name: sha256}, "failed":
     {name: reason}}. A source that fails keeps its last good file, and is an error only if
@@ -128,30 +150,7 @@ def prepare(out: str | os.PathLike, client: FeedClient) -> dict:
     files, failed, changed = {}, {}, False
     for name, (url, host, max_bytes) in SOURCES.items():
         try:
-            with tempfile.NamedTemporaryFile(dir=out, prefix=f".{name}.", delete=False) as tmp:
-                try:
-                    client.fetch_bytes(url, host=host, max_bytes=max_bytes, sink=tmp)
-                    tmp.seek(0)
-                    digest = hashlib.file_digest(tmp, "sha256").hexdigest()
-                    size = tmp.tell()
-                except BaseException:
-                    tmp.close()
-                    os.unlink(tmp.name)
-                    raise
-            if size == 0:
-                os.unlink(tmp.name)
-                raise FetchError(f"{name} download is empty")
-            # A valid but empty ZIP must not replace a working schedule.
-            if name.endswith(".zip") and not _is_gtfs(tmp.name):
-                os.unlink(tmp.name)
-                raise FetchError(f"{name} download is not a GTFS archive")
-            if digest == previous.get(name) and (out / name).exists():
-                os.unlink(tmp.name)
-            else:
-                os.chmod(tmp.name, 0o644)
-                os.replace(tmp.name, out / name)
-                changed = True
-            files[name] = digest
+            tmp, digest = _download(out, name, url, host, max_bytes, client)
         except FetchError as exc:
             # One source being down or moved must not keep the others' new timetables from
             # the planner: it goes on with the last good file.
@@ -159,6 +158,14 @@ def prepare(out: str | os.PathLike, client: FeedClient) -> dict:
                 raise
             failed[name] = str(exc)
             files[name] = previous[name]
+            continue
+        if digest == previous.get(name) and (out / name).exists():
+            os.unlink(tmp.name)
+        else:
+            os.chmod(tmp.name, 0o644)
+            os.replace(tmp.name, out / name)
+            changed = True
+        files[name] = digest
     for name in OLD_FILES:
         if (out / name).exists():
             (out / name).unlink()
