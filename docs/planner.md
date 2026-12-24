@@ -47,7 +47,9 @@ docker compose --profile planner up -d
    volume, with the configuration files OpenTripPlanner reads. A file is replaced only
    when its content changed, and `manifest.json` is rewritten only then. If a download
    fails, its last good file is kept, the others still go ahead, and the failure is listed
-   under `failed` in the output. A file that was never downloaded is an error.
+   under `failed` in the output. A file that was never downloaded is an error. An indoor
+   point with only half a position has it blanked, because OpenTripPlanner refuses the whole
+   timetable over one.
 2. `planner` (`docker/planner.sh`) builds the routing graph whenever `manifest.json` is
    newer than `graph.obj`, then serves it. It checks every 10 minutes and stops serving
    while it rebuilds, so it never holds the build and the server in memory at once. If a

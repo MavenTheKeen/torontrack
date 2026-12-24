@@ -14,9 +14,12 @@ Files are replaced only when their content changes, and manifest.json is rewritt
 then, so the build step can rebuild the graph only when the manifest is newer than it.
 """
 
+import csv
 import hashlib
+import io
 import json
 import os
+import shutil
 import tempfile
 import zipfile
 from datetime import UTC, datetime
@@ -114,6 +117,45 @@ def _is_gtfs(path: str) -> bool:
         return False
 
 
+def _mend_stops(path: str) -> bool:
+    """Blank the position of indoor points (GTFS location types 3 and 4, where it is optional)
+    that have only a latitude or only a longitude: OpenTripPlanner refuses the whole timetable
+    over one. Rewrites the archive only if there are any."""
+    with zipfile.ZipFile(path) as archive:
+        if "stops.txt" not in archive.namelist():
+            return False
+        text = archive.read("stops.txt").decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(text, newline=""))
+        rows = list(reader)
+        half = [
+            r
+            for r in rows
+            if (r.get("location_type") or "").strip() in ("3", "4")
+            and bool((r.get("stop_lat") or "").strip()) != bool((r.get("stop_lon") or "").strip())
+        ]
+        if not half:
+            return False
+        for r in half:
+            r["stop_lat"] = r["stop_lon"] = ""
+        mended = io.StringIO(newline="")
+        writer = csv.DictWriter(mended, reader.fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+        with tempfile.TemporaryFile(dir=os.path.dirname(path)) as new:
+            with zipfile.ZipFile(new, "w", zipfile.ZIP_DEFLATED) as target:
+                for item in archive.infolist():  # Keeping dates, so the result is repeatable.
+                    if item.filename == "stops.txt":
+                        target.writestr(item, mended.getvalue())
+                        continue
+                    with archive.open(item) as source, target.open(item, "w") as copy:
+                        shutil.copyfileobj(source, copy, 1 << 20)
+            new.seek(0)
+            archive.close()
+            with open(path, "wb") as final:
+                shutil.copyfileobj(new, final, 1 << 20)
+    return True
+
+
 def _download(out: Path, name: str, url: str, host: str, max_bytes: int, client: FeedClient):
     """Download one source beside its file and check it: (temporary file, sha256)."""
     with tempfile.NamedTemporaryFile(dir=out, prefix=f".{name}.", delete=False) as tmp:
@@ -133,6 +175,9 @@ def _download(out: Path, name: str, url: str, host: str, max_bytes: int, client:
     if name.endswith(".zip") and not _is_gtfs(tmp.name):
         os.unlink(tmp.name)
         raise FetchError(f"{name} download is not a GTFS archive")
+    if name.endswith(".zip") and _mend_stops(tmp.name):
+        with open(tmp.name, "rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
     return tmp, digest
 
 
