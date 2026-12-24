@@ -167,7 +167,7 @@ function scheduledLine(id) {
 function arrivalsCard(d) {
   return el(
     "section",
-    { class: "card" },
+    { class: "card next-trains" },
     el("h3", { class: "with-badge" }, badge(d.line, { link: false, small: true }), el("span", {}, d.platform, d.platform.includes(d.towards) ? null : el("span", { class: "muted" }, ` to ${d.towards}`))),
     d.arrivals.length
       ? el(
@@ -176,8 +176,6 @@ function arrivalsCard(d) {
           d.arrivals.map((a, i) => el("li", {}, arrivalMins(a.minutes, null, `${d.line}-${d.platform}-${i}`), el("span", { class: "muted" }, timeFmt.format(new Date(a.arrival)), a.scheduled ? " scheduled" : "", likelyRange(a)))),
         )
       : el("p", { class: "muted" }, scheduledLine(d.line) ? "No scheduled trains right now." : "No predictions right now."),
-    d.arrivals.some((a) => a.range_minutes) ? el("p", { class: "muted small" }, "Times corrected by Torontrack's arrival forecast. ", el("a", { href: "#/forecast" }, "How accurate it is")) : null,
-    scheduledLine(d.line) ? el("p", { class: "muted small" }, "Timetable times: TTC publishes no live data for this line.") : null,
   );
 }
 
@@ -197,6 +195,27 @@ function bikeCard(d) {
   );
 }
 
+// Said once under all the platforms, not under each.
+function arrivalNotes(directions) {
+  const learned = directions.some((d) => d.arrivals.some((a) => a.range_minutes));
+  const timetable = [...new Set(directions.filter((d) => scheduledLine(d.line)).map((d) => d.line))];
+  if (!learned && !timetable.length) return null;
+  return el("p", { class: "muted small" },
+    learned ? ["Times are Torontrack's own forecast. ", el("a", { href: "#/forecast" }, "How accurate it is")] : null,
+    timetable.length ? `${learned ? ". " : ""}Line ${joinWords(timetable)} times are from the timetable: TTC publishes no live data for ${timetable.length > 1 ? "them" : "it"}.` : null);
+}
+
+// The station's lines: one with a problem in full, as on the Status page; the rest in a word.
+function stationStatus(statuses, unusual) {
+  const states = lineStates(statuses.map((s) => ({ id: s.line, status: s, stations: [], disruptions: [] })), unusual);
+  const trouble = states.filter((s) => s.kind !== "normal");
+  const calm = states.filter((s) => s.kind === "normal");
+  return [
+    trouble.length ? statusBoard(trouble) : null,
+    calm.length ? el("p", { class: "status-line station-calm" }, statusPill("normal", `${lineWords(calm)}: normal service`)) : null,
+  ];
+}
+
 function elevatorHistoryText(h) {
   if (!h) return el("p", { class: "muted small" }, "No elevator or escalator outages here in the last 30 days.");
   const parts = [];
@@ -210,8 +229,7 @@ function elevatorHistoryText(h) {
 // First and last train each way today, from the timetable (queries.last_trains).
 function serviceSpan(span) {
   if (!span || !span.length) return null;
-  return el("details", { class: "card span", "data-key": "span" },
-    el("summary", {}, `First and last trains today`),
+  return disclosure("span", el("span", { class: "fold-label" }, "First and last trains today"), null,
     el("div", { class: "table-scroll" }, el("table", { class: "hours" },
       el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Towards"), el("th", { scope: "col" }, "First"), el("th", { scope: "col" }, "Last"))),
       el("tbody", {}, span.map((t) => el("tr", {},
@@ -222,22 +240,24 @@ function serviceSpan(span) {
 }
 
 async function renderStation(key) {
-  const data = await api(`/api/stations/${encodeURIComponent(key)}`);
+  const [data, unusual] = await Promise.all([api(`/api/stations/${encodeURIComponent(key)}`), api("/api/unusual").catch(() => null)]);
   const station = data.station;
   const bikes = data.bike_share;
   return [
     titleRow(el("h1", { class: "with-badge" }, station.name, station.lines.map((l) => badge(l))), "station", station.key, station.name),
-    data.line_status.map((s) => el("div", { class: "card status-row" }, badge(s.line, { link: false }), el("div", {}, statusDetails(s)))),
+    stationStatus(data.line_status, unusual),
     staleNotice(data.predictions_as_of, "Train predictions"),
     el("h2", {}, "Next trains"),
-    el("div", { class: "grid" }, station.directions.map(arrivalsCard)),
-    serviceSpan(data.service_span),
-    el("h2", {}, "Alerts at this station"),
-    data.alerts.length ? data.alerts.map(alertCard) : el("p", { class: "muted" }, "No alerts for this station, including elevators and escalators."),
-    elevatorHistoryText(data.elevator_history),
+    station.directions.length ? el("div", { class: "grid" }, station.directions.map(arrivalsCard)) : el("p", { class: "empty" }, "No trains are listed for this station."),
+    arrivalNotes(station.directions),
+    data.alerts.length ? [el("h2", {}, "Alerts at this station"), data.alerts.map(alertCard)] : null,
+    el("div", { class: "folds" },
+      serviceSpan(data.service_span),
+      disclosure("station-elevators", el("span", { class: "fold-label" }, "Elevators and escalators"),
+        data.alerts.some((a) => a.kind === "accessibility") ? "Outage, see the alert above" : "No outage now", elevatorHistoryText(data.elevator_history))),
     el("h2", { class: "with-link" }, "Nearest Bike Share", el("a", { href: `#/map/${station.key}`, class: "small" }, "View on map")),
     staleNotice(bikes, "Bike Share availability"),
-    bikes.docks.length ? el("ul", { class: "grid bare" }, bikes.docks.map(bikeCard)) : el("p", { class: "muted" }, "No Bike Share data yet."),
+    bikes.docks.length ? el("ul", { class: "grid bare" }, bikes.docks.map(bikeCard)) : el("p", { class: "empty" }, "No Bike Share data yet."),
   ];
 }
 
