@@ -106,3 +106,10 @@ or has passed, and nothing that failed or is hidden. Not published or tagged.
 | 1d. Against the planner's rules | On time 93.8% against 92.2%, with 10.25 minutes of extra waiting against 9.94; 96 of 114 warnings were false |
 
 Figures and limits: [forecaster](forecaster.md).
+
+| Part | Outcome |
+| --- | --- |
+| 2a. 504 King | Blocked: no complete day of positions, and 8 are needed. Recording and measuring scripts are written and tested |
+| 2b to 2d. Every route, network view, changes to service | Not started, because they depend on 2a |
+
+What would unblock it: [streetcar lab](streetcar-lab.md).
