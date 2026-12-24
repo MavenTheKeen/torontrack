@@ -1267,9 +1267,14 @@ details.month[open] > summary { color: var(--text); }
 .miss-chart .chart, .miss-chart .chart-legend { --series-0: var(--muted); --series-1: var(--accent); }
 
 /* Data tracker (#/data). */
-.tracker-total { text-align: center; padding: 20px 16px; }
-.tracker-number { font-family: var(--display); font-size: clamp(2.2rem, 9vw, 3.6rem); font-weight: 700; line-height: 1.05; margin: 0 0 6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.card.stat { border-top: 0; padding: 12px 14px; gap: 2px; }
+.tracker-total { margin: 16px 0 8px; }
+.tracker-total p { margin: 0; }
+.tracker-number { font-family: var(--display); font-size: clamp(3rem, 15vw, 6rem); font-weight: 700; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.count-list { list-style: none; margin: 10px 0 0; padding: 0; border-top: 2px solid var(--rule); }
+.count-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.count-list strong { flex: none; font-family: var(--display); font-size: 1.5rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.count-list .detail { display: block; }
+@media (min-width: 900px) { .count-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 40px; } }
 
 /* Map legend: the ring drawn around bunched buses and streetcars. */
 .swatch-bunched { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #f08a3c; box-sizing: border-box; }

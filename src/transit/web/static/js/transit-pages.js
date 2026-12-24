@@ -454,13 +454,13 @@ function downloadSection(sets) {
       "Daily files from this project's own collection, free to reuse with attribution. ",
       "Parquet for analysis tools, gzipped CSV for spreadsheets.",
     ),
-    sets.datasets
+    el("div", { class: "folds" }, sets.datasets
       .filter((d) => d.files.length)
       .map((d) =>
-        el(
-          "section",
-          { class: "dataset" },
-          el("h3", {}, d.title),
+        disclosure(
+          `dataset-${d.name}`,
+          el("span", { class: "fold-label" }, d.title),
+          plural(d.files.length, "file", "files"),
           el("p", { class: "dataset-coverage" }, coverageText(d.files)),
           el("p", { class: "muted small" }, d.description, d.day ? ` One file per day (${d.day}).` : ""),
           el("ul", { class: "downloads" }, d.files.slice(0, shown).map(downloadRow)),
@@ -472,7 +472,7 @@ function downloadSection(sets) {
             el("dl", { class: "facts columns" }, Object.entries(d.columns).map(([name, text]) => [el("dt", {}, el("code", {}, name)), el("dd", {}, text)])),
           ),
         ),
-      ),
+      )),
     el(
       "p",
       { class: "muted small" },
