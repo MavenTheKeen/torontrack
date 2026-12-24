@@ -236,6 +236,22 @@ def test_status_and_alerts(client):
 
 
 @pytest.mark.integration
+def test_lines_carry_their_stations_and_the_stretch_an_alert_covers(client):
+    one = next(line for line in client.get("/api/lines").json()["lines"] if line["id"] == "1")
+    assert one["stations"] == ["rosedale", "bloor-yonge", "wellesley", "college"]
+    assert one["status"]["status"] == "delays" and one["disruptions"]
+    assert all(0 <= d["from"] <= d["to"] < 4 for d in one["disruptions"])
+
+
+@pytest.mark.integration
+def test_highlights_give_each_figure_or_null(client):
+    body = client.get("/api/highlights").json()
+    assert {"headways", "forecast", "uptime"} <= set(body)
+    assert body["headways"] is None or body["headways"]["headways"] >= 0
+    assert body["forecast"] is None or body["forecast"]["mae"] > 0
+
+
+@pytest.mark.integration
 def test_line_view_places_trains_between_stations(client):
     body = client.get("/api/lines/1").json()
     assert [s["name"] for s in body["stations"]] == [
@@ -400,6 +416,7 @@ def test_detection_needs_two_adjacent_silent_platforms():
             "station": "Station 3",
             "station_key": "station-3",
             "platforms_affected": 2,
+            "station_keys": ["station-3", "station-4"],
             "waited_seconds": 700,
             "scheduled_headway_seconds": 180,
             "next_train_seconds": None,

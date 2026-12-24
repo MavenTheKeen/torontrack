@@ -928,6 +928,7 @@ def _incident(run: list[dict]) -> dict:
         "station": worst["station_name"],
         "station_key": worst["station_key"],
         "platforms_affected": len(run),
+        "station_keys": [r["station_key"] for r in run],
         "waited_seconds": round(worst["waited"]),
         "scheduled_headway_seconds": round(worst["headway"]),
         "next_train_seconds": None if worst["next_in"] is None else round(worst["next_in"]),
@@ -1013,6 +1014,15 @@ def gap_incidents(gaps: list[dict]) -> list[dict]:
     return incidents
 
 
+def headway_coverage(conn) -> dict:
+    """The gaps between trains measured so far: how many, over how many days, since when."""
+    return conn.execute(
+        """SELECT min(service_date) AS first_day, count(DISTINCT service_date) AS days,
+                  count(*) AS headways
+           FROM analytics.ttc_headways"""
+    ).fetchone()
+
+
 def reliability(conn, now: datetime) -> dict:
     today = service_date(now)
     week_start = today - timedelta(days=6)
@@ -1065,11 +1075,7 @@ def reliability(conn, now: datetime) -> dict:
            ORDER BY active DESC, duration_minutes DESC""",
         (now - timedelta(days=7),),
     ).fetchall()
-    coverage = conn.execute(
-        """SELECT min(service_date) AS first_day, count(DISTINCT service_date) AS days,
-                  count(*) AS headways
-           FROM analytics.ttc_headways"""
-    ).fetchone()
+    coverage = headway_coverage(conn)
     built = conn.execute(
         "SELECT max(finished_at) AS at FROM ops.transformation_runs WHERE status = 'succeeded'"
     ).fetchone()["at"]
