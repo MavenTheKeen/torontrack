@@ -350,3 +350,39 @@ def test_a_day_replay_lists_each_train_s_completed_arrivals(conn, settings):
     old = day - timedelta(days=120)
     assert client.get(f"/api/replay?line=1&day={old}").status_code == 422
     assert client.get(f"/api/replay?line=1&day={day}&start=2").status_code == 422
+
+
+def test_the_past_hour_of_arrivals_counts_stations_in_the_direction_of_travel(conn, settings):
+    from fastapi.testclient import TestClient
+
+    from transit.ttc.realtime import TORONTO, service_date
+    from transit.web.app import create_app
+
+    def snap(at, stops):
+        return trip_feed(at, [{"trip_id": "1", "route_id": "1", "stops": stops}])
+
+    t1, t2 = T0, T0 + timedelta(seconds=30)
+    ingest(conn, "trips_subway", snap(t1, [("13806", 3, 20), ("13807", 4, 110)]), t1)
+    ingest(conn, "trips_subway", snap(t2, [("13807", 4, 80)]), t2)
+    day = service_date(T0)
+
+    def ask(now):
+        client = TestClient(create_app(settings, clock=lambda: now))
+        response = client.get("/api/subway/recent")
+        assert response.status_code == 200
+        return response.json()
+
+    body = ask(t2)
+    found = [(key, a) for key, rows in body["arrivals"].items() for a in rows]
+    assert len(found) == 1  # 13807 is still ahead of the train.
+    key, (train, station, second) = found[0]
+    stations = body["stations"]["1"]
+    in_order = stations if key == "10" else stations[::-1]
+    replayed = TestClient(create_app(settings, clock=lambda: t2)).get(
+        f"/api/replay?line=1&day={day}&direction={key[1]}&start={T0.astimezone(TORONTO).hour}"
+    )
+    index, at = replayed.json()["trains"][0]["arrivals"][0]
+    assert in_order[station] == stations[index]
+    assert body["midnight"] + second == at == int((T0 + timedelta(seconds=20)).timestamp())
+    assert train and body["day"] == str(day)
+    assert not any(ask(T0 + timedelta(hours=2))["arrivals"].values())

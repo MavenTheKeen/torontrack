@@ -1551,8 +1551,27 @@ body.sim-mode .updated { display: none; }
 .sim-key span::before { content: ""; display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; background: currentColor; }
 .sim-key .k-long::before { background: #ff2f74; }
 .sim-key .k-usual::before { background: #d5c82b; }
+.sim-page[data-line="2"] .k-usual::before { background: #00a040; }
 .sim-key .k-short::before { background: #58a6f0; }
 
+.sim-views { display: flex; gap: 14px; pointer-events: auto; }
+.sim-views a { display: inline-flex; align-items: center; min-height: 32px; color: var(--night-ink); font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }
+.sim-views a:hover { border-color: #8f9cc4; }
+.sim-views a[aria-current] { border-color: var(--sim-pink); }
+.sim-outlook { margin: 0; font-size: 0.92rem; color: #ffd98a; }
+@media (max-width: 959px) { .trip-page .sim-stage { height: 52dvh; min-height: 380px; } }
+.trip-arrive { margin: 0; font-size: 1.12rem; }
+.trip-wait { margin: 4px 0 0; }
+.trip-warning { margin: 8px 0 0; padding: 8px 10px; border-left: 4px solid var(--sun); background: var(--warn-bg); }
+.trip-tools { display: flex; gap: 8px; }
+.trip-saved { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.trip-saved li { display: inline-flex; border: 1px solid var(--control-edge); border-radius: var(--radius); }
+.trip-saved button { min-height: 36px; padding: 0 10px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.trip-saved .trip-drop { border-left: 1px solid var(--control-edge); }
+.trip-steps { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.trip-steps li { display: grid; padding-left: 12px; border-left: 3px solid var(--control-edge); }
+.trip-steps li[aria-current] { border-color: var(--accent); background: var(--accent-soft); }
+.trip-steps small { font-size: 0.86rem; }
 .sim-panel { display: grid; gap: 14px; padding: 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .sim-panel p { margin: 0; }
 .sim-page [hidden] { display: none; }
@@ -1605,7 +1624,7 @@ body.sim-mode .updated { display: none; }
 @media (max-width: 519px) { .sim-figure b { font-size: 1.1rem; } .sim-chart { height: 340px; } }
 @media (min-width: 960px) {
   .sim-stage { height: calc(100dvh - var(--header-h, 57px)); min-height: 640px; max-height: none; }
-  .sim-panel { position: absolute; left: 16px; top: 116px; width: 348px; border: 1px solid var(--control-edge); border-radius: var(--radius); max-height: calc(100% - 132px); overflow-y: auto; }
+  .sim-panel { position: absolute; left: 16px; top: 156px; width: 348px; border: 1px solid var(--control-edge); border-radius: var(--radius); max-height: calc(100% - 172px); overflow-y: auto; }
   .sim-top { padding: 16px; }
   .sim-title h1 { font-size: 2.1rem; }
   .sim-foot { padding: 40px 20px 16px 384px; background: linear-gradient(#0a102400, #0a1024e0 60%); }

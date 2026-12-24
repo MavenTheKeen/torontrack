@@ -1,4 +1,4 @@
-// The Line 1 simulator's model (#/simulator): trains, riders and delays, with no drawing
+// The simulator's model of Lines 1 and 2 (#/simulator): trains, riders and delays, with no drawing
 // and no network, so tests can run it on its own (tests/test_simulator.py).
 //
 // Measured, from this site's own data: the track and station positions (/api/map), and the
@@ -39,7 +39,15 @@ const PULL = {
   "lawrence-west": [4, 1.5], yorkdale: [4, 3], wilson: [6, 2], "sheppard-west": [5, 1.5],
   "downsview-park": [1.5, 0.7], "finch-west": [5, 1.5], "york-university": [2, 6],
   "pioneer-village": [3, 1], "highway-407": [2, 0.5], "vaughan-metropolitan-centre": [8, 2],
+  kipling: [9, 3], islington: [6, 3], "royal-york": [3, 1.5], "old-mill": [1.5, 0.7], jane: [3, 1],
+  runnymede: [3.5, 1.5], "high-park": [2.5, 1], keele: [3, 1], "dundas-west": [5, 3], lansdowne: [4, 1.5],
+  dufferin: [5, 3], ossington: [4, 2], christie: [2.5, 1.5], bathurst: [4, 3], bay: [3, 9],
+  sherbourne: [4, 3], "castle-frank": [1.5, 0.7], broadview: [5, 2], chester: [1.5, 1], pape: [5, 2],
+  donlands: [2.5, 1], greenwood: [2, 1], coxwell: [4, 2], woodbine: [3, 1.5], "main-street": [5, 1.5],
+  "victoria-park": [6, 1.5], warden: [6, 1.5], kennedy: [11, 3],
 };
+// Riders on each line against Line 1: Line 2 carries a little over half as many (assumed).
+const SHARE = { 1: 1, 2: 0.55 };
 // Riders starting a trip per hour, and how far the flow leans from homes to jobs (1) or
 // back (0), by hour of the day; straight lines in between.
 const RIDERS = [[5, 4000], [6, 16000], [7, 42000], [8, 58000], [9, 44000], [10, 29000], [12, 30000], [14, 34000], [15, 42000], [16, 54000], [17, 60000], [18, 48000], [19, 32000], [21, 21000], [23, 14000], [25, 5000], [26, 3000]];
@@ -151,7 +159,7 @@ export function calibrate(replays, measures) {
   return { run, headway, measuredHours, arrivals, runsMeasured: measuredRuns / (2 * (n - 1)), trip: run.map(sum) };
 }
 
-export function makeLine({ stations, measures, calibration }) {
+export function makeLine({ id = "1", stations, measures, calibration }) {
   const n = stations.length;
   const length = measures[n - 1] - measures[0];
   const stops = [
@@ -160,7 +168,7 @@ export function makeLine({ stations, measures, calibration }) {
   ];
   const hours = Object.entries(calibration.headway).map(([h, s]) => [Number(h) + 0.5, s]).sort((a, b) => a[0] - b[0]);
   const line = {
-    stations, n, length, stops, calibration,
+    id, stations, n, length, stops, calibration,
     headwayAt: (t) => interpolate(hours, t / 3600),
     stationOf: (d, k) => (d ? n - 1 - k : k),
     stopOf: (d, i) => (d ? n - 1 - i : i),
@@ -195,7 +203,7 @@ function riderFlows(line, hour) {
   const pull = stations.map((s) => PULL[s.key] || [2, 2]);
   const from = pull.map(([home, work]) => lean * home + (1 - lean) * work);
   const to = pull.map(([home, work]) => (1 - lean) * home + lean * work);
-  const scale = interpolate(RIDERS, hour) / sum(from);
+  const scale = (interpolate(RIDERS, hour) * (SHARE[line.id] ?? 1)) / sum(from);
   const at = line.stops[0];
   const board = [new Float64Array(n), new Float64Array(n)];
   const off = [new Float64Array(n), new Float64Array(n)];

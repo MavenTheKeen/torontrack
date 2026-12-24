@@ -48,6 +48,12 @@ def _route(row: dict) -> str:
     return f"Route {row['short_name'] or row['route_id']} {row['long_name'] or ''}".strip()
 
 
+def _signed(value: float, places: int = 0) -> str:
+    """With its sign, except when it rounds to zero: "+3", "-0.4", "0"."""
+    rounded = round(value, places)
+    return f"{rounded:+.{places}f}" if rounded else "0"
+
+
 def _pct(value: float) -> int:
     return round(100 * value)
 
@@ -814,7 +820,7 @@ def rain_ttc(conn) -> dict | None:
         "numbers": {"dry_long_pct": round(dl, 1), "wet_long_pct": round(wl, 1)},
         "topic": "Weather",
         "no_effect": small,
-        "stat": {"value": f"{wl - dl:+.1f} pts", "label": "long bus gaps on a wet weekday"},
+        "stat": {"value": f"{_signed(wl - dl, 1)} pts", "label": "long bus gaps on a wet weekday"},
         "title": title,
         "summary": (
             f"On {wet['days']} wet weekdays ({WET_MM:g} mm of rain or more), {wl:.1f}% of gaps "
@@ -881,7 +887,7 @@ def weather_traffic(conn) -> dict | None:
         "topic": "Weather",
         "no_effect": same,
         "stat": {
-            "value": f"{100 * longer[worst]:+.0f}%",
+            "value": f"{_signed(100 * longer[worst])}%",
             "label": f"bus trip time on a {words[worst]} weekday",
         },
         "title": (
@@ -988,7 +994,7 @@ def event_traffic(conn) -> dict | None:
         "topic": "Events",
         "no_effect": abs(longer) < NO_EFFECT,
         "stat": {
-            "value": f"{100 * longer:+.0f}%",
+            "value": f"{_signed(100 * longer)}%",
             "label": "bus and streetcar trip time near the venues",
         },
         "title": (

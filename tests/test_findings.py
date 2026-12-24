@@ -254,3 +254,8 @@ def test_collision_hotspots_rank_intersections():
     assert found["stat"]["value"] == "50%"
     assert "50% of those happened in the dark" in found["summary"]
     assert found["chart"]["series"][0]["values"] == [24, 20]
+
+
+def test_a_change_that_rounds_to_zero_has_no_sign():
+    assert findings._signed(-0.04, 1) == "0" and findings._signed(0.3) == "0"
+    assert findings._signed(-0.4, 1) == "-0.4" and findings._signed(26.2) == "+26"

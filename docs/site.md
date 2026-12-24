@@ -15,8 +15,8 @@ opens it on a station), `#/events` (what's on, `#/events/2026-10-17` for one day
 | --- | --- | --- | --- | --- |
 | ![Service status](screenshots/site-home.png) | ![Line 1 diagram](screenshots/site-line1.png) | ![Bloor-Yonge](screenshots/site-station.png) | ![Subway and Bike Share map](screenshots/site-map.png) | ![Reliability](screenshots/site-reliability.png) |
 
-Screenshots were captured from real data on 2026-10-09 at about noon Toronto time,
-about 2 h 30 min after collection started.
+Screenshots were captured from real data on 24 December 2026 at about 7:45 a.m. by
+`scripts/capture_screenshots.py`.
 
 ## Design
 

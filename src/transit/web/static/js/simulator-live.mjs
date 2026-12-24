@@ -1,7 +1,7 @@
-// Live trains for the Line 1 simulator: reads /api/lines/1, places its trains between
+// Live trains for the simulator: reads /api/lines/1 or /2, places its trains between
 // refreshes, and decides whether the data can be shown and branched from. No drawing.
 //
-// The TTC publishes no train positions for Line 1. Every position here is an estimate from
+// The TTC publishes no subway train positions. Every position here is an estimate from
 // predicted arrivals (transit.web.queries.train_positions).
 export const POLL_S = 20;
 export const STALE_S = 120; // As PREDICTIONS_STALE on the server.

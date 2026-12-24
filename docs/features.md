@@ -35,7 +35,7 @@ amber for delays, reduced or modified service ([map](map.md#disrupted-stretches-
 Buses and streetcars running bunched are ringed. A small key explains the Bike Share
 colours when docks are shown.
 
-![Line 1 on its track at Union, with a closure between College and Osgoode drawn in red](screenshots/site-map-downtown.png)
+![Line 1 on its track at Union, with buses and streetcars, those running bunched ringed](screenshots/site-map-downtown.png)
 
 The basemap is built from OpenStreetMap and served by the application itself, so the
 browser makes no requests to a third-party map service.
@@ -69,7 +69,7 @@ ride ([trip guidance](navigation.md)). The site can be installed to a phone's ho
 
 | Trip guidance | Where Bike Share trips go |
 | --- | --- |
-| ![Guidance on Line 2: get off at St George, four stops left](screenshots/site-guidance.png) | ![A Bike Share dock's trips by hour and its top destinations, drawn as lines](screenshots/site-bike-trips.png) |
+| ![Guidance on foot to Dupont station, with the next turn and the arrival time](screenshots/site-guidance.png) | ![A Bike Share dock's trips by hour and its top destinations, drawn as lines](screenshots/site-bike-trips.png) |
 
 ## Service status
 
@@ -130,7 +130,27 @@ hours of any of the last 90 days, as a time-distance chart: each train is a line
 station to station, and gaps over twice the station's usual and over eight minutes are
 marked ([day replay](reliability.md#day-replay)).
 
-![Day replay: every Line 1 train over three hours, with the closed stretch empty](screenshots/site-replay.png)
+![Day replay: every Line 1 train over three hours, with long gaps marked](screenshots/site-replay.png)
+
+## Subway simulator and My trip
+
+| Line 1 | Line 2 |
+| --- | --- |
+| ![A train held at Bloor-Yonge in the Line 1 simulator, with the gap ahead of it in red](screenshots/simulator.png) | ![The Line 2 simulator during a delay at Bloor-Yonge](screenshots/simulator-line-2.png) |
+| **My trip** | **On a phone** |
+| ![Eglinton to Jane: arrival range, likely wait and each step, beside the route in 3D](screenshots/simulator-trip.png) | ![My trip on a phone](screenshots/phone-trip.png) |
+
+- **Simulation** (`#/simulator`, `#/simulator/2`): hold a train at a station and watch the gap
+  travel, trains bunch and platforms fill. Times are calibrated on measured trains; riders are
+  simulated ([simulator](simulator.md)).
+- **Live:** where the trains are now, by estimate, with a delay to try on them. While a train
+  is held up it forecasts the longest gap.
+- **My trip** (`#/simulator/trip`): likely wait and arrival range for one journey on Lines 1
+  and 2, followed in 3D. Trips can be saved on the device. It gives the usual way and does not
+  suggest when to leave or another way, because neither passed its test
+  ([forecaster](forecaster.md)).
+
+The My trip pictures use the arrivals measured on 23 December 2026 at 5:42 p.m.
 
 ## Bike Share
 
@@ -147,7 +167,7 @@ time. Large arena and stadium events are flagged because they crowd nearby stati
 Evening events list the last train home from their station, and any event can be added
 to a calendar or filtered to evenings or to events near the visitor ([events](events.md)).
 
-![The events page: today's events with their stations, and a day picker for two weeks](screenshots/site-events.png)
+![The events page: today's events with filters by area and kind, and a day picker for two weeks](screenshots/site-events.png)
 
 City construction zones and road closures are drawn on the map with the bus and streetcar
 routes they affect ([road restrictions](roads.md)).
@@ -297,7 +317,7 @@ each line. A finding appears once enough data has been collected for it. A row o
 the top gives each finding's headline number and links to it; each finding shows that
 number, its chart, method and period ([findings](findings.md)).
 
-![The findings page: a tile with the headline number of each finding, then each finding with its chart](screenshots/site-findings.png)
+![The findings page: each finding with its headline number and chart, strongest first](screenshots/site-findings.png)
 
 ## My street
 
@@ -372,4 +392,4 @@ files with checksums and column descriptions ([open data](datasets.md)).
 
 | Service status | Station panel | Bike Share dock |
 | --- | --- | --- |
-| ![Subway status on a phone](screenshots/phone-status.png) | ![Union station: Line 1 running here with a closure elsewhere on the line, and its entrances](screenshots/phone-station.png) | ![Dock with live bikes and trip history](screenshots/phone-dock.png) |
+| ![Subway status on a phone](screenshots/phone-status.png) | ![Union station: a possible delay on Line 1, then the next trains with their likely range](screenshots/phone-station.png) | ![Dock with live bikes and trip history](screenshots/phone-dock.png) |

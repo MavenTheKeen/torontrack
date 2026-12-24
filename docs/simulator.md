@@ -1,6 +1,7 @@
-# Line 1 simulator
+# Subway simulator
 
-`#/simulator` is a 3D simulation of Line 1 Yonge-University. A visitor holds a train at a
+`#/simulator` is a 3D simulation of Line 1 Yonge-University, and `#/simulator/2` of Line 2
+Bloor-Danforth. `#/simulator/trip` follows one journey on both ([My trip](forecaster.md)). A visitor holds a train at a
 station and watches the gap in front of it travel down the line, the trains behind it
 bunch, and the platforms fill. **Live** shows where the line's trains are now, by estimate,
 and a delay can be tried on them. The page labels which of the two is on screen.
@@ -16,6 +17,7 @@ and a delay can be tried on them. The page labels which of the two is on screen.
 | Time from each station to the next | Measured: median in `/api/replay`, each direction |
 | Riders, crowding, train loads | Simulated from assumed station weights and daily profile |
 | Delays, stopping times, turning back at the ends | Simulated |
+| Riders on Line 2 | Simulated: the Line 1 profile at 55% of its level, an assumption |
 | Buildings and shoreline | Scenery. Trains are drawn larger than life. |
 
 Calibration uses the last weekday before today (statutory holidays with fixed dates are
@@ -55,7 +57,10 @@ crowded under 650, packed above that.
 
 ## Live, and what if from now
 
-The TTC publishes no train positions for Line 1. `/api/lines/1` works them out from predicted
+While a train is held up, Live also gives a tested forecast of the longest gap
+([forecaster](forecaster.md)).
+
+The TTC publishes no train positions for the subway. `/api/lines/1` works them out from predicted
 arrivals, so the page calls them estimated positions. `static/js/simulator-live.mjs`:
 
 - merges trains listed under several numbers with the same place and arrival;
@@ -82,6 +87,8 @@ The last half hour of the simulated day (after 1 a.m.) also has no what if. The 
 simulation works in every case.
 
 ## Replaying past delays
+
+These replays test the Line 1 model. Line 2 uses the same model and has not been replayed.
 
 `scripts/simulator_replays.py` runs past Line 1 delays through the model and measures how far
 it is from the trains that were measured. The rules, fixed before any delay was looked at:

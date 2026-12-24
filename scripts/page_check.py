@@ -32,6 +32,8 @@ PAGES = {
     "developers": "#/developers",
     "replay": "#/reliability/replay/2",
     "simulator": "#/simulator",
+    "simulator-line-2": "#/simulator/2",
+    "simulator-trip": "#/simulator/trip",
     "map": "#/map",
 }
 PHONE = {"width": 390, "height": 844}
