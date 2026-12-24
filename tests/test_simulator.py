@@ -24,6 +24,7 @@ KEYS = [
     "finch", "lawrence", "eglinton", "st-clair", "bloor-yonge", "queen", "union", "st-george",
     "wilson", "vaughan-metropolitan-centre",
 ]  # fmt: skip
+SERVER_TIME = "2026-10-09T13:00:00+00:00"  # A Friday, unlike the device's own date.
 SPACING_M, RUN_S, HEADWAY_S = 1500, 150, 180
 MEASURES = [i * SPACING_M for i in range(len(KEYS))]
 
@@ -57,7 +58,7 @@ def api(url: str) -> dict:
         path_points = [[43.78 - m / 111_000, -79.41] for m in MEASURES]
         stations = [{"key": k, "name": k.replace("-", " ").title(), "lines": ["1"]} for k in KEYS]
         track = {"path": path_points, "station_measures": MEASURES, "stations": KEYS}
-        return {"lines": [{**line, **track}], "stations": stations}
+        return {"generated_at": SERVER_TIME, "lines": [{**line, **track}], "stations": stations}
     if path == "/api/replay":
         return replay(query["day"][0], int(query["direction"][0]), int(query["start"][0]))
     return {}
@@ -310,3 +311,15 @@ def test_the_last_weekday_skips_weekends_and_holidays(browser):
 
 def test_the_fixture_is_json(model):  # Playwright passes it as JSON; NaN would become null.
     json.dumps(model.evaluate("C"), allow_nan=False)
+
+
+def test_the_measured_day_follows_the_server_s_clock(browser):
+    page = browser.new_page()
+    serve(page)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/replay" in r.url else None)
+    page.goto(f"{SITE}/#/simulator")
+    page.wait_for_selector(".sim-method")
+    assert len(asked) == 14
+    assert {parse_qs(urlparse(url).query)["day"][0] for url in asked} == {"2026-10-08"}
+    page.close()
