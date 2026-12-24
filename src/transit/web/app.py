@@ -27,6 +27,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.datastructures import Headers
 
 from transit import (
     air_quality,
@@ -148,12 +149,27 @@ PERMISSIONS_POLICY = ", ".join(
 )
 
 
+class TaggedResponse(Response):
+    """A response with an ETag, answered with an empty 304 when the browser already has this
+    body: a page's refresh then costs nothing to send while its data has not changed."""
+
+    async def __call__(self, scope, receive, send):
+        sent = Headers(scope=scope).get("if-none-match", "")
+        tag = self.headers["etag"].removeprefix("W/")
+        if tag in (t.strip().removeprefix("W/") for t in sent.split(",")):
+            await Response(status_code=304, headers={"ETag": self.headers["etag"]})(
+                scope, receive, send
+            )
+            return
+        await super().__call__(scope, receive, send)
+
+
 class Encoded:
     """A cached response body, encoded to JSON the first time it is served and kept that
     way, rather than on every request: encoding the 1.7 MB stop list took 0.2 s."""
 
     def __init__(self, data):
-        self.data, self.body = data, None
+        self.data, self.body, self.tag = data, None, None
 
     def response(self) -> Response:
         if self.body is None:
@@ -163,7 +179,9 @@ class Encoded:
                 allow_nan=False,
                 separators=(",", ":"),
             ).encode()
-        return Response(self.body, media_type="application/json")
+            # Weak, as the same tag stands for the compressed and the plain body.
+            self.tag = f'W/"{hashlib.sha256(self.body).hexdigest()[:20]}"'
+        return TaggedResponse(self.body, media_type="application/json", headers={"ETag": self.tag})
 
 
 class BoundedTTLCache:
@@ -321,6 +339,7 @@ def create_app(
     live = TTLCache(LIVE_SECONDS)
     # The routes' usual pace by hour changes slowly; read from its dbt table hourly.
     slow = TTLCache(3600)
+    steady = TTLCache(600)  # What changes once a night: at most ten minutes behind.
     limiter = RateLimiter(settings.web_rate_limit_per_minute)
     # Each trip plan is a routing search, far costlier than a cached read.
     plan_limiter = RateLimiter(settings.web_plan_rate_limit_per_minute)
@@ -478,7 +497,7 @@ def create_app(
             response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         if "cache-control" in response.headers:
             pass  # The endpoint chose its own.
-        elif request.url.path.startswith("/api/") and response.status_code == 200:
+        elif request.url.path.startswith("/api/") and response.status_code in (200, 304):
             response.headers["Cache-Control"] = f"public, max-age={CACHE_SECONDS}"
         elif request.url.path.startswith("/data/") and response.status_code == 200:
             response.headers["Cache-Control"] = "public, max-age=3600"
@@ -750,6 +769,7 @@ def create_app(
                 "surface": forecast.summary(conn, forecast_surface.KIND, forecast_surface.METHOD),
                 "motion": forecast.summary(conn, forecast_motion.KIND, forecast_motion.METHOD),
             },
+            store=steady,
         )
 
     @app.get("/api/trains")
