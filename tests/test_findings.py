@@ -90,8 +90,8 @@ def test_ghost_routes_ranks_the_share_not_seen():
         for n in range(25)
     ]  # fmt: skip
     found = findings.ghost_routes(FakeConn(routes, [{"missing": 0.07}]))
-    assert found["title"].startswith("The 0 Route 0 has")
-    assert found["chart"]["x"][:2] == ["0 Route 0", "1 Route 1"]
+    assert found["title"].startswith("Route 0 Route 0 has")
+    assert found["chart"]["x"][:2] == ["Route 0 Route 0", "Route 1 Route 1"]
     assert found["chart"]["series"][0]["values"][:2] == [50, 49]
     assert "7% across all routes" in found["summary"]
     assert found["period"] == [day, date(2026, 11, 30)]
@@ -114,6 +114,7 @@ def test_event_crowds_compares_event_evenings_once_there_are_enough():
     assert "8% of the total against 3%" in found["summary"]
     same = findings.event_crowds(FakeConn([row(True, 12, 250, 0.03), row(False, 40, 240, 0.03)]))
     assert same["title"].endswith("runs about as usual when arena and stadium crowds leave")
+    assert same["no_effect"] and not found["no_effect"]
     # Too few event evenings yet: no finding.
     assert (
         findings.event_crowds(FakeConn([row(True, 4, 330, 0.08), row(False, 40, 240, 0.03)]))
@@ -153,8 +154,8 @@ def test_bus_bunching_ranks_routes_by_bunched_share():
         for n in range(25)
     ]  # fmt: skip
     found = findings.bus_bunching(FakeConn(routes))
-    assert found["title"].startswith("The 0 Route 0 bunches more than any other route: 10%")
-    assert found["chart"]["x"][:2] == ["0 Route 0", "1 Route 1"]
+    assert found["title"].startswith("Route 0 Route 0 bunches more than any other route: 10%")
+    assert found["chart"]["x"][:2] == ["Route 0 Route 0", "Route 1 Route 1"]
     assert found["stat"]["value"] == "10%"
     assert findings.bus_bunching(FakeConn(routes[:5])) is None
 
@@ -185,6 +186,7 @@ def test_rain_ttc_compares_wet_and_dry_weekdays():
     assert "3% longer" in found["summary"]
     worse = findings.rain_ttc(FakeConn([row(False, 29, 0.07, 244), row(True, 10, 0.10, 300)]))
     assert worse["title"].startswith("Rain stretches TTC service")
+    assert found["no_effect"] and not worse["no_effect"]
     assert findings.rain_ttc(FakeConn([row(False, 29, 0.07, 244), row(True, 4, 0.1, 250)])) is None
 
 
@@ -201,8 +203,30 @@ def test_weather_traffic_compares_trip_times_with_dry_weekdays():
     assert found["chart"]["x"] == ["Dry weekdays", "Wet weekdays", "Snowy weekdays"]
     assert found["chart"]["series"][0]["values"] == [0, 5.6, 18.7]
     assert found["numbers"] == {"rain_longer_pct": 5.6, "snow_longer_pct": 18.7}
+    same = findings.weather_traffic(FakeConn([row("dry", 25, 0.95), row("rain", 8, 0.951)]))
+    assert same["title"] == "Buses and streetcars take about as long on wet weekdays as on dry ones"
+    assert "took the same time as on 25 dry ones" in same["summary"]
+    assert same["no_effect"] and not found["no_effect"]
     assert findings.weather_traffic(FakeConn([row("dry", 25, 0.95)])) is None
     assert findings.weather_traffic(FakeConn([row("dry", 5, 0.95), row("rain", 8, 0.9)])) is None
+
+
+def test_comparisons_that_found_nothing_come_last(monkeypatch):
+    def fixed(name, no_effect=None):
+        result = {"id": name} if no_effect is None else {"id": name, "no_effect": no_effect}
+        return lambda *args: result
+
+    builders = ["countdown_accuracy", "snow_delays", "beach_rain", "bikeshare_rain",
+                "ghost_routes", "bus_bunching", "elevator_outages", "collision_hotspots",
+                "delay_causes", "potholes", "food_age", "event_crowds"]  # fmt: skip
+    for name in builders:
+        monkeypatch.setattr(findings, name, fixed(name))
+    monkeypatch.setattr(findings, "weather_traffic", fixed("weather_traffic", False))
+    monkeypatch.setattr(findings, "rain_ttc", fixed("rain_ttc", True))
+    monkeypatch.setattr(findings, "event_traffic", fixed("event_traffic", True))
+    order = [f["id"] for f in findings.all_findings(None, date(2026, 12, 24))]
+    assert order[0] == "countdown_accuracy"
+    assert order[-3:] == ["event_crowds", "rain_ttc", "event_traffic"]
 
 
 def test_event_traffic_needs_ten_event_evenings():
