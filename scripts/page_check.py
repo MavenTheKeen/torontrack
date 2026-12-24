@@ -1,6 +1,6 @@
 """Open every page of the site in a phone-sized browser and report what is wrong.
 
-For each page: JavaScript errors, failed API responses, an "Unavailable" page, and
+For each page: JavaScript errors, failed API responses, an error page, and
 accessibility problems found by axe-core (serious and critical only). A screenshot of each
 page is saved. Used by tests/test_pages.py against a local server in CI, and by hand
 against the live site:
@@ -66,8 +66,7 @@ def check_page(page, base: str, name: str, route: str, out: Path | None) -> dict
     )
     page.goto(f"{base}/{route}", wait_until="networkidle", timeout=60_000)
     page.wait_for_timeout(1500 if name != "map" else 4000)
-    heading = page.locator("main h1").first
-    unavailable = heading.count() > 0 and heading.inner_text().strip() == "Unavailable"
+    unavailable = page.locator("main .page-error").count() > 0
     failed = [f for f in failed if not any(o in f for o in OPTIONAL)]
     problems = []
     if name != "map":  # The map canvas is checked by its own tests; axe cannot read WebGL.
