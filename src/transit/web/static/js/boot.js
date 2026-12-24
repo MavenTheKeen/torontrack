@@ -123,9 +123,9 @@ async function renderData() {
 async function renderWrapped() {
   const data = await api("/api/wrapped");
   return [
-    el("p", { class: "sheet-kicker" }, "The year in data"),
+    el("p", { class: "eyebrow" }, "The year in data"),
     el("h1", {}, `Toronto transit in ${data.year}`),
-    el("p", { class: "muted" }, "What this site saw and loaded this year, from the live feeds it has collected since October and the open data the TTC, Bike Share Toronto and the City publish."),
+    el("p", { class: "muted" }, "From the live feeds collected since October, and open data from the TTC, Bike Share Toronto and the City."),
     el("ol", { class: "wrapped-grid" }, data.cards.map((c, i) =>
       el("li", { class: `wrapped-card wrapped-${i % 3}` },
         el("p", { class: "wrapped-kicker" }, c.kicker),
