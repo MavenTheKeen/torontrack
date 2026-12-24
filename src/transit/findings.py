@@ -25,6 +25,7 @@ HAVING count(*) >= 20 AND count(precip_mm) >= 20
 WET_MM = 1.0  # A wet day: at least 1 mm of precipitation.
 SNOW_MM = 2.0  # A snowy day: at least 2 mm fell at or below 0.5 °C.
 BAND_C = 5
+NO_EFFECT = 0.03  # A trip time change smaller than this is reported as no difference.
 MIN_DAYS = 3  # Fewest days behind any compared average.
 
 
@@ -40,6 +41,11 @@ def _cause(text: str) -> str:
         word = word if letters in ACRONYMS else word.lower()
         words.append(word[:1].upper() + word[1:] if i == 0 else word)
     return " ".join(words)
+
+
+def _route(row: dict) -> str:
+    """'Route 11 Bayview': a bare '11 Bayview' reads as an address."""
+    return f"Route {row['short_name'] or row['route_id']} {row['long_name'] or ''}".strip()
 
 
 def _pct(value: float) -> int:
@@ -449,9 +455,6 @@ def ghost_routes(conn) -> dict | None:
            FROM analytics.ttc_surface_delivery_daily WHERE stops >= 3"""
     ).fetchone()["missing"]
 
-    def name(r):
-        return f"{r['short_name'] or r['route_id']} {r['long_name'] or ''}".strip()
-
     return {
         "id": "ghost-routes",
         "numbers": {"route": lead["route_id"], "missing": round(float(lead["missing"]), 3)},
@@ -460,9 +463,9 @@ def ghost_routes(conn) -> dict | None:
             "value": f"{_pct(float(lead['missing']))}%",
             "label": f"of route {lead['short_name'] or lead['route_id']} trips not seen live",
         },
-        "title": f"The {name(lead)} has the most scheduled service missing from the live feed",
+        "title": f"{_route(lead)} has the most scheduled service missing from the live feed",
         "summary": (
-            f"About {_pct(float(lead['missing']))}% of the {name(lead)}'s scheduled trips "
+            f"About {_pct(float(lead['missing']))}% of {_route(lead)}'s scheduled trips "
             f"were not seen on the TTC's live vehicle feed, against "
             f"{_pct(float(overall))}% across all routes. Missing trips are not proof of "
             f"cancellation: a bus with its tracker off looks the same."
@@ -470,7 +473,7 @@ def ghost_routes(conn) -> dict | None:
         "chart": {
             "kind": "hbars",
             "highlight": 0,
-            "x": [name(r) for r in top],
+            "x": [_route(r) for r in top],
             "y_label": "Share of scheduled trips not seen (%)",
             "series": [
                 {"name": "Not seen (%)", "values": [_pct(float(r["missing"])) for r in top]}
@@ -534,6 +537,7 @@ def event_crowds(conn) -> dict | None:
             "median_other": round(float(other["median"])),
         },
         "topic": "Subway",
+        "no_effect": abs(worse) < 30,
         "title": (
             "Line 1 downtown runs about as usual when arena and stadium crowds leave"
             if abs(worse) < 30
@@ -688,27 +692,24 @@ def bus_bunching(conn) -> dict | None:
     overall = sum(r["bunched"] for r in rows) / sum(r["headways"] for r in rows)
     top, lead = rows[:8], rows[0]
 
-    def name(r):
-        return f"{r['short_name'] or r['route_id']} {r['long_name'] or ''}".strip()
-
     share = float(lead["share"])
     return {
         "id": "bus-bunching",
         "numbers": {"route": lead["route_id"], "share": round(share, 3)},
         "topic": "Buses",
-        "stat": {"value": f"{_pct(share)}%", "label": f"of {name(lead)} arrivals bunched"},
+        "stat": {"value": f"{_pct(share)}%", "label": f"of {_route(lead)} arrivals bunched"},
         "title": (
-            f"The {name(lead)} bunches more than any other route: {_pct(share)}% of its "
+            f"{_route(lead)} bunches more than any other route: {_pct(share)}% of its "
             f"vehicles arrive right behind another"
         ),
         "summary": (
-            f"On the {name(lead)}, {_pct(share)}% of arrivals at a stop came within a quarter "
+            f"On {_route(lead)}, {_pct(share)}% of arrivals at a stop came within a quarter "
             f"of the scheduled gap of the vehicle before, against {_pct(overall)}% across "
             f"{len(rows)} busy routes. Bunching leaves a long wait behind the pair."
         ),
         "chart": {
             "kind": "hbars",
-            "x": [name(r) for r in top],
+            "x": [_route(r) for r in top],
             "y_label": "Arrivals bunched, %",
             "highlight": 0,
             "series": [{"name": "Bunched (%)", "values": [_pct(float(r["share"])) for r in top]}],
@@ -812,6 +813,7 @@ def rain_ttc(conn) -> dict | None:
         "id": "rain-ttc",
         "numbers": {"dry_long_pct": round(dl, 1), "wet_long_pct": round(wl, 1)},
         "topic": "Weather",
+        "no_effect": small,
         "stat": {"value": f"{wl - dl:+.1f} pts", "label": "long bus gaps on a wet weekday"},
         "title": title,
         "summary": (
@@ -872,21 +874,31 @@ def weather_traffic(conn) -> dict | None:
     label = {"dry": "Dry weekdays", "rain": "Wet weekdays", "snow": "Snowy weekdays"}
     words = {"rain": "wet", "snow": "snowy"}
     order = ["dry", *kinds]
+    same = abs(longer[worst]) < NO_EFFECT
     return {
         "id": "weather-traffic",
         "numbers": {f"{k}_longer_pct": round(100 * v, 1) for k, v in longer.items()},
         "topic": "Weather",
+        "no_effect": same,
         "stat": {
             "value": f"{100 * longer[worst]:+.0f}%",
             "label": f"bus trip time on a {words[worst]} weekday",
         },
         "title": (
-            f"Buses and streetcars take {abs(100 * longer[worst]):.0f}% "
+            f"Buses and streetcars take about as long on {words[worst]} weekdays as on dry ones"
+            if same
+            else f"Buses and streetcars take {abs(100 * longer[worst]):.0f}% "
             f"{'longer' if longer[worst] >= 0 else 'less time'} on {words[worst]} weekdays"
         ),
         "summary": " ".join(
-            f"On {by[k]['days']} {words[k]} weekdays, trips took {abs(100 * longer[k]):.0f}% "
-            f"{'longer' if longer[k] >= 0 else 'less time'} than on {dry['days']} dry ones."
+            f"On {by[k]['days']} {words[k]} weekdays, trips took "
+            + (
+                "the same time as"
+                if abs(longer[k]) < 0.005
+                else f"{abs(100 * longer[k]):.0f}% "
+                f"{'longer' if longer[k] >= 0 else 'less time'} than"
+            )
+            + f" on {dry['days']} dry ones."
             for k in kinds
         )
         + " The Status page uses these numbers when rain or snow is forecast.",
@@ -974,13 +986,14 @@ def event_traffic(conn) -> dict | None:
         "id": "event-traffic",
         "numbers": {"nights": event["days"], "longer_pct": round(100 * longer, 1)},
         "topic": "Events",
+        "no_effect": abs(longer) < NO_EFFECT,
         "stat": {
             "value": f"{100 * longer:+.0f}%",
             "label": "bus and streetcar trip time near the venues",
         },
         "title": (
             "Buses and streetcars near the arena and stadium run as usual on event evenings"
-            if abs(longer) < 0.03
+            if abs(longer) < NO_EFFECT
             else f"Buses and streetcars near the arena and stadium take {abs(100 * longer):.0f}% "
             f"{'longer' if longer > 0 else 'less time'} on event evenings"
         ),
@@ -1079,23 +1092,25 @@ def collision_hotspots(conn, today: date) -> dict | None:
 
 
 def all_findings(conn, today: date) -> list[dict]:
+    """Every finding with enough data, strongest first. Comparisons that found no real
+    difference come last: they are worth publishing, not leading with."""
     found = []
     for build in (
-        lambda: bikeshare_rain(conn),
-        lambda: rain_ttc(conn),
-        lambda: weather_traffic(conn),
-        lambda: snow_delays(conn),
-        lambda: delay_causes(conn),
         lambda: countdown_accuracy(conn),
-        lambda: event_crowds(conn),
-        lambda: event_traffic(conn),
-        lambda: bus_bunching(conn),
+        lambda: snow_delays(conn),
+        lambda: beach_rain(conn),
+        lambda: bikeshare_rain(conn),
         lambda: ghost_routes(conn),
+        lambda: bus_bunching(conn),
         lambda: elevator_outages(conn),
         lambda: collision_hotspots(conn, today),
+        lambda: delay_causes(conn),
         lambda: potholes(conn),
-        lambda: beach_rain(conn),
         lambda: food_age(conn, today),
+        lambda: weather_traffic(conn),
+        lambda: rain_ttc(conn),
+        lambda: event_traffic(conn),
+        lambda: event_crowds(conn),
     ):
         try:
             result = build()
@@ -1104,5 +1119,5 @@ def all_findings(conn, today: date) -> list[dict]:
             conn.rollback()
             continue
         if result:
-            found.append(result)
-    return found
+            found.append({"no_effect": False, **result})
+    return sorted(found, key=lambda f: f["no_effect"])

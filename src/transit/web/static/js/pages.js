@@ -568,49 +568,57 @@ const findingObserver = "IntersectionObserver" in window
     }), { threshold: 0.6, rootMargin: "0px 0px -8% 0px" })
   : null;
 
-function findingCard(f) {
+// The chart, the figures in words and the method: what a finding rests on.
+function findingBody(f) {
   const [first, last] = f.period.map((d) => findingDayFmt.format(new Date(`${String(d).slice(0, 10)}T00:00:00Z`)));
-  const card = el("article", { class: "card finding", id: `finding-${f.id}` },
-    el("div", { class: "finding-head" },
-      el("div", {}, el("p", { class: "sheet-kicker" }, f.topic), el("h2", {}, f.title)),
-      f.stat ? el("p", { class: "finding-stat" }, el("strong", {}, f.stat.value), el("span", {}, f.stat.label)) : null),
-    el("p", {}, f.summary),
-    findingChart(f.chart),
-    el("details", { class: "finding-method" },
-      el("summary", {}, "How this was worked out"),
-      el("p", {}, f.method),
-      el("p", { class: "muted small" }, `${first} to ${last}. Sources: ${f.sources.join("; ")}.`)));
-  const chart = card.querySelector(".finding-chart") || card;
+  const chart = findingChart(f.chart);
   if (findingObserver && !findingsSeen.has(f.id)) {
     findingsSeen.add(f.id);
     findingObserver.observe(chart);
   } else chart.classList.add("in-view");
-  return card;
+  return [
+    el("p", {}, f.summary),
+    chart,
+    el("details", { class: "finding-method", "data-key": `method-${f.id}` },
+      el("summary", {}, "How this was worked out"),
+      el("p", {}, f.method),
+      el("p", { class: "muted small" }, `${first} to ${last}. Sources: ${f.sources.join("; ")}.`)),
+  ];
 }
 
-// One tile per finding: its headline number, linking down to the finding.
-function findingsOverview(list) {
-  const tiles = list.filter((f) => f.stat);
-  if (tiles.length < 3) return null;
-  return el("nav", { class: "findings-overview", "aria-label": "Findings at a glance" },
-    tiles.map((f) => {
-      const tile = el("a", { class: "finding-tile", href: `#/findings`, "data-target": `finding-${f.id}` },
-        el("span", { class: "sheet-kicker" }, f.topic), el("strong", {}, f.stat.value), el("span", { class: "small" }, f.stat.label));
-      tile.addEventListener("click", (event) => {
-        event.preventDefault();
-        document.getElementById(tile.dataset.target)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-      });
-      return tile;
-    }));
+const FINDINGS_OPEN = 3; // The strongest are shown in full; the rest open from their headline.
+
+function findingCard(f) {
+  return el("article", { class: "finding", id: `finding-${f.id}` },
+    f.stat ? el("p", { class: "finding-stat" }, el("strong", {}, f.stat.value), el("span", {}, f.stat.label)) : null,
+    el("h2", {}, f.title),
+    findingBody(f));
+}
+
+function findingRow(f) {
+  return disclosure(`finding-${f.id}`,
+    [f.stat && !f.no_effect ? el("strong", { class: "finding-figure" }, f.stat.value) : null, el("span", { class: "fold-label" }, f.title)],
+    null, findingBody(f));
 }
 
 async function renderFindings() {
   const data = await api("/api/findings");
+  const strong = data.findings.filter((f) => !f.no_effect);
+  const none = data.findings.filter((f) => f.no_effect);
+  const [lead, ...rest] = strong.slice(0, FINDINGS_OPEN);
+  const others = strong.slice(FINDINGS_OPEN);
   return [
     el("h1", {}, "Findings"),
-    el("p", {}, "What the data collected here shows when the sources are put side by side: transit, Bike Share, weather and the city's open data. Each finding is recomputed from the stored data, with its method and period below it."),
-    findingsOverview(data.findings),
-    data.findings.length ? data.findings.map(findingCard) : el("p", { class: "muted" }, "Findings appear once enough data has been collected."),
+    el("p", { class: "muted" }, "Transit, weather and city data compared, recomputed from the stored records."),
+    data.findings.length ? null : el("p", { class: "empty" }, "Findings appear once enough data has been collected."),
+    lead ? findingCard(lead) : null,
+    rest.length ? el("div", { class: "finding-pair" }, rest.map(findingCard)) : null,
+    others.length ? [el("h2", {}, "More findings"), el("div", { class: "folds finding-folds" }, others.map(findingRow))] : null,
+    none.length ? [
+      el("h2", {}, "No real difference"),
+      el("p", { class: "muted" }, "Comparisons that came out about even."),
+      el("div", { class: "folds finding-folds" }, none.map(findingRow)),
+    ] : null,
   ];
 }
 
