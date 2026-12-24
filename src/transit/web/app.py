@@ -173,14 +173,16 @@ class Encoded:
 
     def response(self) -> Response:
         if self.body is None:
-            self.body = json.dumps(
+            body = json.dumps(
                 jsonable_encoder(self.data),
                 ensure_ascii=False,
                 allow_nan=False,
                 separators=(",", ":"),
             ).encode()
             # Weak, as the same tag stands for the compressed and the plain body.
-            self.tag = f'W/"{hashlib.sha256(self.body).hexdigest()[:20]}"'
+            self.tag = f'W/"{hashlib.sha256(body).hexdigest()[:20]}"'
+            # Last: another request thread that sees a body also needs its tag.
+            self.body = body
         return TaggedResponse(self.body, media_type="application/json", headers={"ETag": self.tag})
 
 
