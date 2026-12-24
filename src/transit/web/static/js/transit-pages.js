@@ -282,12 +282,8 @@ function outageText(minutes) {
   return h ? `${h} h ${minutes % 60} min` : `${minutes} min`;
 }
 
-function lineCard(line, body) {
-  return el("section", { class: "card" }, el("h3", { class: "with-badge" }, badge(line.id, { small: true }), line.name), body);
-}
-
 function gapList(gaps) {
-  if (!gaps.length) return el("p", { class: "muted" }, "No delays measured today.");
+  if (!gaps.length) return el("p", { class: "muted" }, "No long delays measured today.");
   return el(
     "ol",
     { class: "gaps" },
@@ -342,18 +338,29 @@ function hourCells(hours, { week = false } = {}) {
   });
 }
 
-function reliabilityHeatmap(hourly) {
-  return el("section", { class: "card heatmap", "aria-label": "Reliability by hour today" },
-    lines.filter((line) => (hourly[line.id] || []).length).map((line) => el("div", { class: "heatmap-row" },
-      badge(line.id, { link: false, small: true }),
-      el("div", { class: "heat-strip" }, hourCells(hourly[line.id])))),
-    el("div", { class: "heatmap-axis", "aria-hidden": "true" }, el("span"), el("div", { class: "heat-axis" },
-      ["5 a.m.", "9 a.m.", "1 p.m.", "5 p.m.", "9 p.m.", "1 a.m."].map((t) => el("span", {}, t)))),
-    el("div", { class: "heat-legend" }, el("span", { class: "muted small" }, "Gaps regular:"),
-      [["var(--rel-1)", "90%+"], ["var(--rel-2)", "80%"], ["var(--rel-3)", "65%"], ["var(--rel-4)", "50%"], ["var(--rel-5)", "less"]].map(([c, t]) =>
-        el("span", { class: "heat-key small" }, el("span", { class: "heat-cell", style: { background: c } }), t)),
-      el("span", { class: "heat-key small" }, el("span", { class: "heat-cell thin", style: { background: "var(--rel-1)" } }), `faded: under ${FEW_GAPS} gaps`)));
+// The scale the squares are coloured by.
+function heatLegend() {
+  return el("div", { class: "heat-legend" }, el("span", { class: "muted small" }, "Gaps close to schedule:"),
+    [["var(--rel-1)", "90%+"], ["var(--rel-2)", "80%"], ["var(--rel-3)", "65%"], ["var(--rel-4)", "50%"], ["var(--rel-5)", "less"]].map(([c, t]) =>
+      el("span", { class: "heat-key small" }, el("span", { class: "heat-cell", style: { background: c } }), t)),
+    el("span", { class: "heat-key small" }, el("span", { class: "heat-cell thin", style: { background: "var(--rel-1)" } }), `faded: under ${FEW_GAPS} gaps`));
 }
+
+// A line's share of regular gaps today, weighted by how many were measured each hour.
+function regularToday(hours) {
+  const compared = hours.reduce((n, h) => n + (h.today_compared || 0), 0);
+  return { compared, regular: hours.reduce((n, h) => n + (h.today_regular_pct || 0) * (h.today_compared || 0), 0) };
+}
+
+// The first few items of a ranking, with the rest one press away.
+function topList(key, items, shown = 5) {
+  return [
+    el("ol", { class: "gaps" }, items.slice(0, shown)),
+    items.length > shown ? el("details", { class: "more-items", "data-key": `more-${key}` }, el("summary", {}, `Show ${items.length - shown} more`), el("ol", { class: "gaps" }, items.slice(shown))) : null,
+  ];
+}
+
+const foldLabel = (...text) => el("span", { class: "fold-label" }, text);
 
 function hourTable(hours) {
   if (!hours.length) return el("p", { class: "muted" }, "No data yet.");
@@ -380,9 +387,6 @@ function outageItem(o) {
     el("span", { class: "mins" }, o.began_before_collection ? `≥ ${outageText(o.duration_minutes)}` : outageText(o.duration_minutes)),
   );
 }
-
-const OUTAGES_SHOWN = 6;
-
 
 // Open-data downloads listed from /api/datasets (the export's index.json).
 const fileDayFmt = new Intl.DateTimeFormat("en-CA", {
@@ -485,79 +489,72 @@ function downloadSection(sets) {
 // One Reliability tab with four views: today's measurements, the long-term report, the
 // monthly report card and the day replay.
 function reliabilityHeader(current) {
-  const views = [["today", "#/reliability", "Today"], ["report", "#/reliability/report", "Long-term report"], ["card", "#/reliability/card", "Report card"], ["replay", "#/reliability/replay", "Day replay"]];
+  const views = [["today", "#/reliability", "Today"], ["report", "#/reliability/report", "Long term"], ["card", "#/reliability/card", "Monthly"], ["replay", "#/reliability/replay", "Replay"]];
   return [
     el("h1", {}, "Reliability"),
-    el("nav", { class: "chip-group view-switch", "aria-label": "Reliability views" },
-      views.map(([key, href, label]) => el("a", { class: "chip small", href, "aria-current": key === current ? "page" : null }, label))),
+    el("nav", { class: "view-tabs", "aria-label": "Reliability views" },
+      views.map(([key, href, label]) => el("a", { href, "aria-current": key === current ? "page" : null }, label))),
   ];
 }
 
 async function renderReliability() {
-  const [data, sets] = await Promise.all([api("/api/reliability"), api("/api/datasets")]);
+  const data = await api("/api/reliability");
   if (!data.available) {
     return [
       ...reliabilityHeader("today"),
-      el("p", {}, "Reliability analytics have not been built yet. They appear after the first scheduled transformation."),
-      downloadSection(sets),
+      el("p", { class: "empty" }, "Nothing has been measured yet. Figures appear after the first scheduled build."),
     ];
   }
   const coverage = data.coverage;
   const outages = data.outages;
-  const resolvedText =
-    outages.median_resolved_minutes === null
-      ? ""
-      : ` (median ${outageText(outages.median_resolved_minutes)}, longest ${outageText(outages.longest_resolved_minutes)})`;
+  const rows = lines.map((line) => {
+    const hours = data.hourly[line.id] || [];
+    const { compared, regular } = regularToday(hours);
+    const gaps = data.longest_gaps_today.filter((g) => g.route_id === line.id);
+    return { line, hours, compared, regular, pct: compared ? Math.round(regular / compared) : null, gaps };
+  }).filter((r) => r.hours.length);
+  // A line placed by timetable has too few live arrivals to speak for the network.
+  const live = rows.filter((r) => !r.line.timetable && r.compared);
+  const all = live.reduce((n, r) => n + r.compared, 0);
+  const worst = live.flatMap((r) => r.gaps).sort((a, b) => b.excess_seconds - a.excess_seconds)[0];
+  const share = all ? Math.round(live.reduce((n, r) => n + r.regular, 0) / all) : null;
   return [
     ...reliabilityHeader("today"),
-    el(
-      "p",
-      { class: "muted" },
-      `Measured from ${coverage.headways.toLocaleString("en-CA")} gaps between observed train arrivals since ${coverage.first_day}. History starts when collection started. `,
-      data.analytics_built_at ? `Analytics updated ${timeFmt.format(new Date(data.analytics_built_at))}` : "",
-    ),
-    el("h2", {}, "Worst delays today"),
-    el("p", { class: "muted small" }, "Overlapping long gaps on a line count as one delay, ranked by minutes over the scheduled gap between trains."),
-    el("div", { class: "grid" }, lines.map((line) => lineCard(line, gapList(data.longest_gaps_today.filter((g) => g.route_id === line.id))))),
-    el("h2", {}, "Through the day"),
-    el("p", { class: "muted small" }, "Each square is an hour of service today, coloured by the share of gaps between trains within 1.5 times the scheduled headway. Hover or tap for the figure."),
-    reliabilityHeatmap(data.hourly),
-    el("h2", {}, "Headway reliability by hour"),
-    el(
-      "p",
-      { class: "muted" },
-      "Share of gaps between trains within 1.5 times the scheduled headway. A long gap exceeds twice the scheduled headway and the headway plus 5 minutes. Terminals are excluded.",
-    ),
-    el("div", { class: "grid" }, lines.map((line) => lineCard(line, hourTable(data.hourly[line.id] || [])))),
-    el("h2", {}, "Elevator and escalator outages"),
-    el("p", {}, `${outages.active.length} out of service now. Resolved in the last 7 days: ${outages.resolved_last_7_days}${resolvedText}.`),
-    outages.active.length
-      ? el(
-          "div",
-          { class: "card" },
-          el("ul", { class: "outages" }, outages.active.slice(0, OUTAGES_SHOWN).map(outageItem)),
-          outages.active.length > OUTAGES_SHOWN
-            ? el(
-                "details",
-                { "data-key": "more-outages" },
-                el("summary", {}, `Show ${outages.active.length - OUTAGES_SHOWN} more`),
-                el("ul", { class: "outages" }, outages.active.slice(OUTAGES_SHOWN).map(outageItem)),
-              )
-            : null,
-          el("p", { class: "muted small" }, "≥ means the outage was already in progress when collection started."),
-        )
-      : null,
-    data.elevator_history && data.elevator_history.stations.length
-      ? [
-          el("h3", {}, `Most time out of service, last ${data.elevator_history.days} days`),
-          el("p", { class: "muted small" }, "Hours each station's elevators were out, then escalators, from TTC alerts. Overlapping alerts for one device count once; several devices add up."),
-          el("ol", { class: "gaps" }, data.elevator_history.stations.map((s) =>
-            el("li", {}, el("strong", { class: "mins" }, `${s.elevator_hours.toLocaleString("en-CA")} h`),
-              el("span", {}, el("a", { href: `#/station/${s.station_key}` }, s.station_name),
-                el("span", { class: "detail muted small" }, s.escalator_hours ? `escalators ${s.escalator_hours.toLocaleString("en-CA")} h` : ""))))),
-        ]
-      : null,
-    downloadSection(sets),
+    el("section", { class: "answer" },
+      el("h2", {}, share === null ? "No subway trains have been measured yet today" : `${share}% of gaps between subway trains were close to schedule today`),
+      worst ? el("p", {}, `Longest wait: ${wholeMinutes(worst.gap_seconds)} min at `, el("a", { href: `#/station/${worst.station_key}` }, worst.station_name), ` on Line ${worst.route_id}, where trains usually come every ${wholeMinutes(worst.scheduled_headway_seconds)} min.`) : null),
+    el("ul", { class: "day-board" }, rows.map((r) => el("li", {},
+      badge(r.line.id),
+      el("span", { class: "day-name-line" }, shortLineName(r.line.name)),
+      el("strong", { class: "day-share" }, r.pct === null ? "–" : `${r.pct}%`, el("span", { class: "sr-only" }, " of gaps close to schedule")),
+      el("div", { class: "heat-strip", "aria-hidden": "true" }, hourCells(r.hours))))),
+    el("div", { class: "heat-axis day-axis", "aria-hidden": "true" }, ["5 a.m.", "9 a.m.", "1 p.m.", "5 p.m.", "9 p.m.", "1 a.m."].map((t) => el("span", {}, t))),
+    heatLegend(),
+    el("h2", {}, "Each line today"),
+    el("div", { class: "folds" }, rows.map((r) => disclosure(`today-${r.line.id}`,
+      [badge(r.line.id, { link: false, small: true }), foldLabel(shortLineName(r.line.name))],
+      r.line.timetable ? "Little live data" : r.gaps.length ? `Longest delay +${wholeMinutes(r.gaps[0].excess_seconds)} min` : "No long delays",
+      r.line.timetable ? el("p", {}, "TTC publishes few live arrivals for this line, so a long gap here can mean missing data, not a missing train.") : null,
+      el("h3", {}, "Longest delays"), gapList(r.gaps),
+      el("h3", {}, "Hour by hour"), hourTable(r.hours)))),
+    el("h2", {}, "Elevators and escalators"),
+    el("p", {}, el("strong", {}, `${outages.active.length} out of service now. `), outages.median_resolved_minutes === null ? "" : `Half of the ${outages.resolved_last_7_days} fixed in the last 7 days were back within ${outageText(outages.median_resolved_minutes)}.`),
+    el("div", { class: "folds" },
+      disclosure("outages", foldLabel("Out of service now"), outages.active.length ? String(outages.active.length) : "None",
+        outages.active.length ? [el("ul", { class: "outages" }, outages.active.map(outageItem)), el("p", { class: "muted small" }, "≥ means the outage had already started when collection began.")] : null),
+      data.elevator_history && data.elevator_history.stations.length
+        ? disclosure("outage-history", foldLabel(`Most time out, last ${data.elevator_history.days} days`), data.elevator_history.stations[0].station_name,
+            el("ol", { class: "gaps" }, data.elevator_history.stations.map((s) =>
+              el("li", {}, el("strong", { class: "mins" }, `${s.elevator_hours.toLocaleString("en-CA")} h`),
+                el("span", {}, el("a", { href: `#/station/${s.station_key}` }, s.station_name),
+                  s.escalator_hours ? el("span", { class: "detail muted small" }, `escalators ${s.escalator_hours.toLocaleString("en-CA")} h`) : null)))),
+            el("p", { class: "muted small" }, "Elevator hours, then escalators, from TTC alerts. Overlapping alerts for one device count once; several devices add up."))
+        : null,
+      disclosure("today-method", foldLabel("How this is measured"), null,
+        el("p", {}, `From ${numberFmt.format(coverage.headways)} gaps between trains since ${coverage.first_day}, when collection started.`),
+        el("p", {}, "A gap is close to schedule when it is within 1.5 times the scheduled one. A long gap is over twice the schedule and at least 5 minutes more. Overlapping long gaps on a line count as one delay, ranked by minutes over the schedule. The ends of lines are left out."),
+        data.analytics_built_at ? el("p", { class: "muted small" }, `Figures updated ${timeFmt.format(new Date(data.analytics_built_at))}`) : null)),
+    el("p", { class: "download-link" }, el("a", { href: "#/data" }, "Download the data"), " as daily Parquet and CSV files."),
   ];
 }
 
@@ -580,233 +577,101 @@ function ewtText(seconds) {
   return seconds === null || seconds === undefined ? "–" : `${seconds} s`;
 }
 
-// One bar per value, scaled to the largest in its table. The number is always printed
-// beside it, so the bar is never the only way to read the value.
-function ewtBar(line, row, max) {
-  const label = badge(line, { link: false, small: true });
-  if (!row) return el("div", { class: "ewt" }, label, el("span", { class: "muted small" }, "not measured yet"));
-  const width = max > 0 ? Math.max(0, Math.min(100, (100 * row.ewt_seconds) / max)) : 0;
-  return el(
-    "div",
-    { class: "ewt", title: `${ewtText(row.ewt_seconds)} extra wait · ${row.long_pct}% long gaps · ${numberFmt.format(row.gaps)} gaps measured` },
-    label,
-    el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "fill", style: { width: `${width}%` } })),
-    el("span", { class: "value" }, ewtText(row.ewt_seconds)),
-    el("span", { class: "sr-only" }, ` extra wait on line ${line}, ${row.long_pct}% long gaps, ${row.gaps} gaps measured`),
-  );
+// A table with a column a line and a bar under each value, so lines compare across and
+// groups compare down. Lines with nothing measured are left out (named once by the caller).
+function ewtTable(rowKeys, labelOf, find, heading) {
+  const measured = lines.filter((l) => rowKeys.some((k) => find(k, l.id)));
+  const max = Math.max(1, ...rowKeys.flatMap((k) => measured.map((l) => find(k, l.id))).filter(Boolean).map((v) => v.ewt_seconds));
+  const cell = (line, row) => (!row ? el("td", { class: "muted" }, "–")
+    : el("td", { title: `${row.long_pct}% long gaps, ${numberFmt.format(row.gaps)} gaps measured` },
+        ewtText(row.ewt_seconds),
+        el("span", { class: "cell-bar", "aria-hidden": "true" }, el("i", { style: { width: `${Math.max(0, (100 * row.ewt_seconds) / max)}%` } }))));
+  return el("div", { class: "table-scroll", tabindex: "0", role: "region", "aria-label": heading },
+    el("table", { class: "matrix" },
+      el("caption", { class: "sr-only" }, heading),
+      el("thead", {}, el("tr", {}, el("td"), measured.map((l) => el("th", { scope: "col" }, badge(l.id, { link: false, small: true }))))),
+      el("tbody", {}, rowKeys.map((k) => el("tr", {}, el("th", { scope: "row" }, labelOf(k)), measured.map((l) => cell(l.id, find(k, l.id))))))));
 }
 
-// One row per group; each row lists every line with its own bar and value, so a value is
-// never read against a neighbouring bar and the table fits a phone.
-function ewtTable(rowKeys, labelOf, find) {
-  const values = rowKeys.flatMap((k) => lines.map((l) => find(k, l.id))).filter(Boolean);
-  const max = Math.max(1, ...values.map((v) => v.ewt_seconds));
-  return el(
-    "div",
-    { class: "card" },
-    el(
-      "table",
-      { class: "hours report" },
-      el("thead", { class: "sr-only" }, el("tr", {}, el("th", { scope: "col" }, "Group"), el("th", { scope: "col" }, "Extra wait by line"))),
-      el("tbody", {}, rowKeys.map((k) => el("tr", {}, el("th", { scope: "row" }, labelOf(k)), el("td", {}, lines.map((l) => ewtBar(l.id, find(k, l.id), max)))))),
-    ),
-  );
-}
+const routeTitle = (r) => [el("span", { class: `route-pill ${r.mode}` }, el("span", { class: "sr-only" }, "Route "), r.short_name || r.route_id), r.long_name || ""];
+const rankRow = (value, name, detail) => el("li", {}, el("strong", { class: "mins" }, value), el("span", {}, el("span", { class: "with-badge" }, name), detail ? el("span", { class: "detail muted small" }, detail) : null));
+const isoDay = (iso) => longDayFmt.format(new Date(`${iso}T12:00:00Z`));
 
 function maxHours(rows, conditions) {
   return Math.max(0, ...rows.filter((w) => w.conditions === conditions).map((w) => w.hours));
 }
 
 // Bike Share ridership from the city's monthly open data: every trip, summarized.
-function bikeTripsSection(b) {
+function bikeTripsFold(b) {
   if (!b) return null;
   const recent = b.months.slice(-12);
   const max = Math.max(...recent.map((m) => m.trips));
   const copied = b.files.filter((f) => f.end_name_copied > f.trips * 0.1);
-  return [
-    el("h2", {}, "Bike Share trips"),
-    el("p", {}, `${numberFmt.format(b.trips)} trips from ${longDayFmt.format(new Date(`${b.first_trip}T12:00:00Z`))} to ${longDayFmt.format(new Date(`${b.last_trip}T12:00:00Z`))}, from the city's monthly ridership data (published a few weeks after each month).`),
-    el(
-      "div",
-      { class: "card" },
-      el(
-        "ol",
-        { class: "bars" },
-        recent.map((m) => el("li", {}, el("span", { class: "bar-label" }, tripMonthFmt.format(new Date(`${m.month}T00:00:00Z`))), el("span", { class: "bar", style: { width: `${(100 * m.trips) / max}%` } }), el("span", { class: "bar-value" }, numberFmt.format(m.trips), el("span", { class: "detail muted small" }, `${m.member_pct}% members · ${m.ebike_pct}% e-bike`)))),
-      ),
-    ),
+  return disclosure("report-bikes", foldLabel("Bike Share trips"), `${(b.trips / 1e6).toFixed(1)} million`,
+    el("p", {}, `${numberFmt.format(b.trips)} trips from ${isoDay(b.first_trip)} to ${isoDay(b.last_trip)}, from the city's monthly ridership data.`),
+    el("ol", { class: "bars" }, recent.map((m) => el("li", {}, el("span", { class: "bar-label" }, tripMonthFmt.format(new Date(`${m.month}T00:00:00Z`))), el("span", { class: "bar", style: { width: `${(100 * m.trips) / max}%` } }), el("span", { class: "bar-value" }, numberFmt.format(m.trips), el("span", { class: "detail muted small" }, `${m.member_pct}% members, ${m.ebike_pct}% e-bike`))))),
     el("h3", {}, "Busiest docks, last 12 months"),
-    el("div", { class: "card" }, el("ol", { class: "gaps" }, b.busiest_docks.map((d) => el("li", {}, el("strong", { class: "mins" }, numberFmt.format(d.trips)), el("span", {}, d.name))))),
+    topList("docks", b.busiest_docks.map((d) => rankRow(numberFmt.format(d.trips), d.name))),
     el("h3", {}, `Most popular trips in ${b.routes_year}`),
-    el("div", { class: "card" }, el("ol", { class: "gaps" }, b.popular_routes.map((r) => el("li", {}, el("strong", { class: "mins" }, numberFmt.format(r.trips)), el("span", {}, `${r.start_name} → ${r.end_name}`, r.typical_minutes ? el("span", { class: "detail muted small" }, `about ${r.typical_minutes} min`) : null))))),
+    topList("bike-routes", b.popular_routes.map((r) => rankRow(numberFmt.format(r.trips), `${r.start_name} → ${r.end_name}`, r.typical_minutes ? `about ${r.typical_minutes} min` : null))),
     copied.length
       ? el("p", { class: "muted small" }, `Data note: in the ${copied.map((f) => f.year).join(" and ")} file${copied.length > 1 ? "s" : ""}, most trips list the start dock's name as the end dock's name although the dock numbers differ, so dock names here come from start records and the live feed.`)
-      : null,
-  ];
+      : null);
 }
 
 // Buses and streetcars: headways measured from live positions at stops along each route.
 function surfaceSection(s) {
   if (!s || !s.headways) return null;
+  const worst = s.routes_ranked[0];
   return [
     el("h2", {}, "Buses and streetcars"),
-    el(
-      "p",
-      {},
-      `On routes scheduled at least every 15 minutes, ${s.bunched_pct}% of gaps between vehicles were bunched (under a quarter of the scheduled gap: vehicles arriving together) and ${s.long_pct}% were long gaps. A rider waited ${ewtText(s.ewt_seconds)} more than scheduled on average. `,
-      el("span", { class: "muted" }, `${numberFmt.format(s.headways)} gaps on ${s.routes} routes over ${plural(s.days, "day", "days")}.`),
-    ),
+    el("p", {}, el("strong", {}, `Riders wait ${missText(s.ewt_seconds)} longer than scheduled on average. `),
+      `${s.bunched_pct}% of vehicles arrive bunched with the one ahead and ${s.long_pct}% leave a long gap.`),
     s.days < EARLY_DAYS ? el("p", { class: "notice" }, `Early results: bus and streetcar gaps have been measured for ${plural(s.days, "day", "days")}.`) : null,
-    s.routes_ranked.length
-      ? [
-          el("h3", {}, "Routes with the most extra wait"),
-          el(
-            "div",
-            { class: "card" },
-            el(
-              "ol",
-              { class: "gaps" },
-              s.routes_ranked.map((r) =>
-                el(
-                  "li",
-                  {},
-                  el("strong", { class: "mins" }, ewtText(r.ewt_seconds)),
-                  el(
-                    "span",
-                    { class: "with-badge" },
-                    el("span", { class: `route-pill ${r.mode}` }, r.short_name || r.route_id),
-                    r.long_name || "",
-                    el("span", { class: "detail muted small" }, `${r.bunched_pct}% bunched, ${r.long_pct}% long gaps, ${numberFmt.format(r.headways)} gaps measured`),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ]
-      : el("p", { class: "muted" }, `Routes are ranked once they have ${s.route_min_headways} measured gaps.`),
-    closureComparison(s.closures),
-    s.trips ? tripsSection(s.trips) : deliverySection(s.delivery),
-    el("p", { class: "muted small" }, "Gaps are timed where vehicles pass stops about every 10 scheduled minutes along each route, from TTC's live positions (to within about 20 seconds), and exclude terminals, where buses queue by design."),
+    el("div", { class: "folds" },
+      disclosure("report-routes", foldLabel("Routes with the most extra wait"), worst ? `Route ${worst.short_name || worst.route_id}, ${missText(worst.ewt_seconds)}` : "Not ranked yet",
+        s.routes_ranked.length
+          ? topList("routes", s.routes_ranked.map((r) => rankRow(missText(r.ewt_seconds), routeTitle(r), `${r.bunched_pct}% bunched, ${r.long_pct}% long gaps, ${numberFmt.format(r.headways)} gaps measured`)))
+          : el("p", { class: "muted" }, `Routes are ranked once they have ${s.route_min_headways} measured gaps.`)),
+      s.trips ? tripsFold(s.trips) : null,
+      s.delivery ? deliveryFold(s.delivery) : null,
+      closuresFold(s.closures),
+      disclosure("report-surface-method", foldLabel("How buses are measured"), null,
+        el("p", {}, `${numberFmt.format(s.headways)} gaps on ${s.routes} routes over ${plural(s.days, "day", "days")}, on routes scheduled at least every 15 minutes. Bunched means under a quarter of the scheduled gap.`),
+        el("p", {}, "Gaps are timed where vehicles pass stops about every 10 scheduled minutes along each route, from TTC's live positions (to within about 20 seconds), and exclude terminals, where buses queue by design."))),
   ];
 }
 
 // Scheduled trips one by one: those no vehicle reported running.
-function tripsSection(t) {
-  const since = new Date(`${t.first_day}T12:00:00`).toLocaleDateString("en-CA", { month: "long", day: "numeric" });
-  return [
-    el("h3", {}, "Scheduled trips no bus or streetcar ran"),
-    el(
-      "p",
-      {},
-      `${t.days < 7 ? `Since ${since}` : "Over the last 7 days"}, ${t.unseen_pct}% of scheduled bus and streetcar trips (${numberFmt.format(t.unseen)} of ${numberFmt.format(t.scheduled)}) had no vehicle report running them, and ${t.short_pct}% more were reported for less than half their scheduled length.`,
-    ),
-    t.routes_ranked.length
-      ? el(
-          "div",
-          { class: "card" },
-          el(
-            "ol",
-            { class: "gaps" },
-            t.routes_ranked.map((r) =>
-              el(
-                "li",
-                {},
-                el("strong", { class: "mins" }, `${r.unseen_pct}%`),
-                el(
-                  "span",
-                  { class: "with-badge" },
-                  el("span", { class: `route-pill ${r.mode}` }, r.short_name || r.route_id),
-                  r.long_name || "",
-                  el("span", { class: "detail muted small" }, `${numberFmt.format(r.unseen)} of ${numberFmt.format(r.scheduled)} scheduled trips not seen`),
-                ),
-              ),
-            ),
-          ),
-        )
-      : null,
-    el("p", { class: "muted small" }, `Each trip in TTC's timetable is checked against the trip IDs vehicles report on the live feed. A trip not seen was most likely not run, but a vehicle with its tracker off, or running under another trip ID, looks the same. Routes are ranked once they have ${t.route_min_trips} scheduled trips measured.`),
-  ];
+function tripsFold(t) {
+  return disclosure("report-trips", foldLabel("Scheduled trips not seen"), `${t.unseen_pct}% of trips`,
+    el("p", {}, `${t.days < 7 ? `Since ${isoDay(t.first_day)}` : "Over the last 7 days"}, ${numberFmt.format(t.unseen)} of ${numberFmt.format(t.scheduled)} scheduled bus and streetcar trips had no vehicle report running them. Another ${t.short_pct}% were reported for less than half their scheduled length.`),
+    t.routes_ranked.length ? topList("trips", t.routes_ranked.map((r) => rankRow(`${r.unseen_pct}%`, routeTitle(r), `${numberFmt.format(r.unseen)} of ${numberFmt.format(r.scheduled)} scheduled trips not seen`))) : null,
+    el("p", { class: "muted small" }, `A trip not seen was most likely not run, but a vehicle with its tracker off, or running under another trip ID, looks the same. Routes are ranked once they have ${t.route_min_trips} scheduled trips measured.`));
 }
 
 // Scheduled service that never appeared on the live feed, with the limits of that reading.
-function deliverySection(d) {
-  if (!d) return null;
-  const route = (r) => [el("span", { class: `route-pill ${r.mode}` }, r.short_name || r.route_id), r.long_name || ""];
-  return [
-    el("h3", {}, "Scheduled service not seen"),
-    el(
-      "p",
-      {},
-      `Over the last ${plural(d.days, "day", "days")}, about ${d.missing_pct}% of scheduled bus and streetcar service did not appear on the live feed, and ${plural(d.empty_hours, "hour", "hours")} on a route and direction had vehicles scheduled and none seen.`,
-    ),
-    d.routes_ranked.length
-      ? el(
-          "div",
-          { class: "card" },
-          el(
-            "ol",
-            { class: "gaps" },
-            d.routes_ranked.map((r) =>
-              el(
-                "li",
-                {},
-                el("strong", { class: "mins" }, `${r.seen_pct}%`),
-                el(
-                  "span",
-                  { class: "with-badge" },
-                  ...route(r),
-                  el("span", { class: "detail muted small" }, `seen of scheduled, about ${plural(r.missing_per_day, "trip", "trips")} a day not seen, ${plural(r.empty_hours, "empty hour", "empty hours")}`),
-                ),
-              ),
-            ),
-          ),
-        )
-      : null,
-    d.worst_days.length
-      ? [
-          el("h3", {}, "Days well below a route's usual level"),
-          el(
-            "div",
-            { class: "card" },
-            el(
-              "ol",
-              { class: "gaps" },
-              d.worst_days.map((w) =>
-                el(
-                  "li",
-                  {},
-                  el("strong", { class: "mins" }, `${w.seen_pct}%`),
-                  el(
-                    "span",
-                    { class: "with-badge" },
-                    ...route(w),
-                    el("span", { class: "detail muted small" }, `${shortDayFmt.format(new Date(`${w.service_date}T00:00:00Z`))}, usually ${w.usual_pct}%`),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ]
-      : null,
-    el("p", { class: "muted small" }, "This is not proof of cancellation: a vehicle with its tracker off or on a detour looks the same, and some routes read low every day because of how they are measured. A route that ran in full usually reads 95 to 100%. A route with no vehicle seen all day is not counted."),
-  ];
+function deliveryFold(d) {
+  return disclosure("report-delivery", foldLabel("Service missing from the live feed"), `${d.missing_pct}% missing`,
+    el("p", {}, `Over the last ${plural(d.days, "day", "days")}, about ${d.missing_pct}% of scheduled service did not appear on the live feed, and ${plural(d.empty_hours, "hour", "hours")} on a route and direction had vehicles scheduled and none seen.`),
+    d.routes_ranked.length ? [el("h3", {}, "Least of its schedule seen"), topList("delivery", d.routes_ranked.map((r) => rankRow(`${r.seen_pct}%`, routeTitle(r), `about ${plural(r.missing_per_day, "trip", "trips")} a day not seen${r.empty_hours ? `, ${plural(r.empty_hours, "empty hour", "empty hours")}` : ""}`)))] : null,
+    d.worst_days.length ? [el("h3", {}, "Days well below a route's usual level"), topList("worst-days", d.worst_days.map((w) => rankRow(`${w.seen_pct}%`, routeTitle(w), `${shortDayFmt.format(new Date(`${w.service_date}T00:00:00Z`))}, usually ${w.usual_pct}%`)))] : null,
+    el("p", { class: "muted small" }, "This is not proof of cancellation: a vehicle with its tracker off or on a detour looks the same. A route that ran in full usually reads 95 to 100%. A route with no vehicle seen all day is not counted."));
 }
 
 // Weekdays with a high-impact road restriction along the route against weekdays without,
 // on the same routes.
-function closureComparison(c) {
+function closuresFold(c) {
   if (!c) return null;
-  const heading = el("h3", {}, "Road closures and construction");
+  const label = foldLabel("Road closures and construction");
   if (!c.with || !c.without) {
-    return [heading, el("p", { class: "muted" }, `Not enough data yet. A route is compared once it has ${c.min_days} weekdays with a high-impact restriction along it and ${c.min_days} without; restrictions that last the whole collection period never allow it.`)];
+    return disclosure("report-closures", label, "Not enough data", el("p", { class: "muted" }, `A route is compared once it has ${c.min_days} weekdays with a high-impact restriction along it and ${c.min_days} without.`));
   }
-  const row = (label, side) => el("li", {}, el("strong", { class: "mins" }, ewtText(side.ewt_seconds)), el("span", {}, label, el("span", { class: "detail muted small" }, `${side.bunched_pct}% bunched, ${side.long_pct}% long gaps · ${plural(side.route_days, "route-day", "route-days")}`)));
-  return [
-    heading,
-    el("p", { class: "muted" }, `Extra wait on ${plural(c.with.route_directions, "route direction", "route directions")} that had weekdays both with and without a high-impact City of Toronto road restriction along them.`),
-    el("div", { class: "card" }, el("ul", { class: "gaps" }, row("With a restriction", c.with), row("Without", c.without))),
-    el("p", { class: "muted small" }, "A comparison, not proof of cause: restrictions are more common on busy streets, and other things change from day to day."),
-  ];
+  const row = (text, side) => rankRow(ewtText(side.ewt_seconds), text, `${side.bunched_pct}% bunched, ${side.long_pct}% long gaps, ${plural(side.route_days, "route-day", "route-days")}`);
+  return disclosure("report-closures", label, `${ewtText(c.with.ewt_seconds)} with, ${ewtText(c.without.ewt_seconds)} without`,
+    el("p", {}, `Extra wait on ${plural(c.with.route_directions, "route direction", "route directions")} that had weekdays both with and without a high-impact City of Toronto road restriction along them.`),
+    el("ul", { class: "gaps" }, row("With a restriction", c.with), row("Without", c.without)),
+    el("p", { class: "muted small" }, "A comparison, not proof of cause: restrictions are more common on busy streets, and other things change from day to day."));
 }
 
 const cardMonthFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", month: "long", year: "numeric" });
@@ -814,11 +679,13 @@ const monthName = (month) => cardMonthFmt.format(new Date(`${month}-01T00:00:00Z
 const secondsText = (s) => (s === null || s === undefined ? "not measured" : s <= 0 ? "no extra wait" : ewtText(s));
 
 function cardRow(letter, title, detail) {
-  return el("li", {}, el("strong", { class: "grade", "aria-label": letter ? `Grade ${letter}` : "Not graded" }, letter || "–"), el("span", {}, title, el("span", { class: "detail muted small" }, detail)));
+  return el("li", {}, gradeMark(letter), el("span", {}, title, el("span", { class: "detail muted small" }, detail)));
 }
 
+const gradeMark = (letter) => el("strong", { class: `grade grade-${(letter || "none").toLowerCase()}`, "aria-label": letter ? `Grade ${letter}` : "Not graded", role: "img" }, letter || "–");
+
 function cardRoute(r) {
-  return cardRow(r.grade, el("span", { class: "with-badge" }, el("span", { class: `route-pill ${r.mode}` }, r.short_name || r.route_id), r.long_name || ""), `${secondsText(r.ewt_seconds)} · ${r.bunched_pct}% bunched, ${r.long_pct}% long gaps`);
+  return cardRow(r.grade, el("span", { class: "with-badge" }, routeTitle(r)), `${secondsText(r.ewt_seconds)} · ${r.bunched_pct}% bunched, ${r.long_pct}% long gaps`);
 }
 
 // A month's measurements, graded on this project's own scale.
@@ -833,142 +700,109 @@ async function renderReportCard(month) {
   const s = data.surface;
   const o = data.official;
   const scale = data.grades.map((g) => `${g.grade} up to ${g.up_to_seconds} s`).join(", ");
+  const graded = data.lines.filter((l) => l.grade);
+  const tile = (letter, name, detail, was) => el("li", {}, gradeMark(letter), el("div", {}, el("p", { class: "with-badge" }, name), el("p", { class: "muted small" }, detail), was ? el("p", { class: "muted small" }, was) : null));
   return [
     ...reliabilityHeader("card"),
-    el("h2", {}, monthName(chosen)),
+    el("section", { class: "answer" },
+      el("h2", {}, monthName(chosen)),
+      graded.length ? el("p", {}, `${graded.map((l) => `Line ${l.route_id}: ${l.grade}`).join(". ")}.${s && s.grade ? ` Buses and streetcars: ${s.grade}.` : ""}`) : null),
     months.length > 1
-      ? el("nav", { class: "chip-group", "aria-label": "Months" }, months.map((m) => el("a", { class: "chip small", href: `#/reliability/card/${m}`, "aria-current": m === chosen ? "page" : null }, monthName(m))))
+      ? el("nav", { class: "chip-row", "aria-label": "Months" }, months.map((m) => el("a", { class: "chip small", href: `#/reliability/card/${m}`, "aria-current": m === chosen ? "page" : null }, monthName(m))))
       : null,
-    el("p", {}, `Graded by extra wait: how much longer than the schedule promises a rider who turns up at a random moment waits on average. ${scale}, F beyond that. The same scale applies to every mode, and less frequent routes find it harder to score well.`),
     c.days < c.days_in_month || c.not_collected_hours > 0
-      ? el("p", { class: "notice" }, `Measured on ${c.days} of ${c.days_in_month} days${c.not_collected_hours > 0 ? `, with ${c.not_collected_hours} hours not collected` : ""}.`)
+      ? el("p", { class: "muted small" }, `Measured on ${c.days} of ${c.days_in_month} days${c.not_collected_hours > 0 ? `, with ${c.not_collected_hours} hours not collected` : ""}.`)
       : null,
-    el("h3", {}, "Subway"),
-    el("div", { class: "card" }, el("ol", { class: "gaps" }, data.lines.map((l) => cardRow(
-      l.grade,
-      el("span", { class: "with-badge" }, badge(l.route_id, { small: true }), `Line ${l.route_id}`),
-      `${secondsText(l.ewt_seconds)} · ${l.regular_pct}% of gaps as scheduled, ${numberFmt.format(l.long_gaps)} long gaps${l.previous_grade ? ` · last month ${l.previous_grade}, ${secondsText(l.previous_ewt_seconds)}` : ""}${l.grade ? "" : ` · needs ${data.min_days} measured days to be graded`}`,
-    )))),
-    s
-      ? [
-          el("h3", {}, "Buses and streetcars"),
-          el("div", { class: "card" }, el("ol", { class: "gaps" }, cardRow(s.grade, `All ${s.routes} routes measured`, `${secondsText(s.ewt_seconds)} · ${s.bunched_pct}% bunched, ${s.long_pct}% long gaps`))),
-          s.worst.length ? [el("h3", {}, "Most extra wait"), el("div", { class: "card" }, el("ol", { class: "gaps" }, s.worst.map(cardRoute)))] : null,
-          s.best.length ? [el("h3", {}, "Least extra wait"), el("div", { class: "card" }, el("ol", { class: "gaps" }, s.best.map(cardRoute)))] : null,
-        ]
-      : null,
-    data.service_seen
-      ? el("p", {}, `${data.service_seen.seen_pct}% of scheduled bus and streetcar service was seen on the live feed, with ${plural(data.service_seen.empty_hours, "hour", "hours")} on a route and direction with vehicles scheduled and none seen. A vehicle with its tracker off looks the same as one that did not run.`)
-      : null,
-    data.elevators.outages
-      ? el("p", {}, `TTC posted ${plural(data.elevators.outages, "elevator or escalator alert", "elevator and escalator alerts")} this month, and half cleared within ${durationText(data.elevators.median_minutes * 60)}. One device can have several alerts.`)
-      : null,
-    el("h3", {}, "TTC's own delay log"),
-    o.published
-      ? o.lines.length
-        ? el("div", { class: "card" }, el("ol", { class: "gaps" }, o.lines.map((l) => el("li", {}, el("strong", { class: "mins" }, numberFmt.format(l.incidents)), el("span", {}, `Line ${l.route_id}: incidents TTC logged with a gap between trains`, el("span", { class: "detail muted small" }, `${l.seen_pct === null ? "None could be checked" : `This project saw the gap behind ${l.seen_pct}% of those it could check`}`))))))
-        : el("p", { class: "muted" }, "TTC's log has no incidents this project could compare for this month.")
-      : el("p", { class: "muted" }, `TTC publishes its log some time after a month ends${o.through ? `; it currently runs to ${shortDayFmt.format(new Date(`${o.through}T00:00:00Z`))}` : ""}. The comparison appears here once it covers this month.`),
-    el("p", { class: "muted small" }, "These grades and the scale are this project's own, from predicted arrivals and live positions. They are not TTC statistics."),
+    el("ul", { class: "grade-tiles" },
+      data.lines.map((l) => tile(l.grade, [badge(l.route_id, { small: true }), `Line ${l.route_id}`],
+        l.grade ? `${secondsText(l.ewt_seconds)}${l.ewt_seconds > 0 ? " extra wait" : ""}, ${l.regular_pct}% of gaps close to schedule` : `Needs ${data.min_days} measured days to be graded`,
+        l.previous_grade ? `Month before: ${l.previous_grade}` : null)),
+      s ? tile(s.grade, "Buses and streetcars", `${secondsText(s.ewt_seconds)} extra wait over ${s.routes} routes, ${s.bunched_pct}% bunched`) : null),
+    el("div", { class: "folds" },
+      s && s.worst.length ? disclosure("card-worst", foldLabel("Routes with the most extra wait"), `Route ${s.worst[0].short_name || s.worst[0].route_id}`, el("ol", { class: "gaps" }, s.worst.map(cardRoute))) : null,
+      s && s.best.length ? disclosure("card-best", foldLabel("Routes with the least extra wait"), `Route ${s.best[0].short_name || s.best[0].route_id}`, el("ol", { class: "gaps" }, s.best.map(cardRoute))) : null,
+      data.service_seen
+        ? disclosure("card-seen", foldLabel("Scheduled service seen"), `${data.service_seen.seen_pct}%`,
+            el("p", {}, `${data.service_seen.seen_pct}% of scheduled bus and streetcar service was seen on the live feed, with ${plural(data.service_seen.empty_hours, "hour", "hours")} on a route and direction with vehicles scheduled and none seen. A vehicle with its tracker off looks the same as one that did not run.`))
+        : null,
+      data.elevators.outages
+        ? disclosure("card-elevators", foldLabel("Elevator and escalator alerts"), numberFmt.format(data.elevators.outages),
+            el("p", {}, `TTC posted ${plural(data.elevators.outages, "elevator or escalator alert", "elevator and escalator alerts")} this month, and half cleared within ${durationText(data.elevators.median_minutes * 60)}. One device can have several alerts.`))
+        : null,
+      disclosure("card-official", foldLabel("TTC's own delay log"), o.published ? "Compared" : "Not published yet",
+        o.published
+          ? o.lines.length
+            ? el("ol", { class: "gaps" }, o.lines.map((l) => rankRow(numberFmt.format(l.incidents), `Line ${l.route_id}: incidents TTC logged with a gap between trains`, l.seen_pct === null ? "None could be checked" : `This project saw the gap behind ${l.seen_pct}% of those it could check`)))
+            : el("p", { class: "muted" }, "TTC's log has no incidents this project could compare for this month.")
+          : el("p", { class: "muted" }, `TTC publishes its log some time after a month ends${o.through ? `; it currently runs to ${shortDayFmt.format(new Date(`${o.through}T00:00:00Z`))}` : ""}. The comparison appears here once it covers this month.`)),
+      disclosure("card-method", foldLabel("How grades work"), null,
+        el("p", {}, `Graded by extra wait: how much longer than the schedule promises a rider who turns up at a random moment waits on average. ${scale}, F beyond that.`),
+        el("p", {}, "The same scale applies to every mode, and less frequent routes find it harder to score well. These grades and the scale are this project's own, from predicted arrivals and live positions. They are not TTC statistics."))),
   ];
 }
 
 async function renderReport() {
   const data = await api("/api/report");
   if (!data.available || !data.lines.length) {
-    return [...reliabilityHeader("report"), el("p", {}, "The report appears after the first scheduled transformation with measured gaps.")];
+    return [...reliabilityHeader("report"), el("p", { class: "empty" }, "The report appears after the first scheduled build with measured gaps.")];
   }
   const c = data.coverage;
   const pick = (rows, key) => (k, line) => rows.find((r) => r[key] === k && r.route_id === line);
   const periods = data.period_labels.filter((p) => data.periods.some((r) => r.period === p.key));
   const missing = data.period_labels.filter((p) => !periods.includes(p));
   const rainHours = maxHours(data.weather, "rain");
-  const dates = [...new Set(data.daily.map((d) => d.service_date))];
+  const dates = [...new Set(data.daily.map((d) => d.service_date))].sort().reverse();
+  const weekday = data.lines.filter((l) => l.days === "weekday").sort((a, b) => b.ewt_seconds - a.ewt_seconds);
+  const [most, least] = [weekday[0], weekday[weekday.length - 1]];
+  const unmeasured = lines.filter((l) => !data.lines.some((r) => r.route_id === l.id));
+  const busiest = data.periods.length ? [...data.periods].sort((a, b) => b.ewt_seconds - a.ewt_seconds)[0] : null;
+  const platform = data.stations[0];
+  const dayLabel = (d) => {
+    const day = data.daily.find((r) => r.service_date === d);
+    return [shortDayFmt.format(new Date(`${d}T00:00:00Z`)), day.day_type === "weekday" ? null : el("span", { class: "detail muted small" }, DAY_TYPE_LABELS[day.day_type] || day.day_type)];
+  };
+  const byDay = (list) => ewtTable(list, dayLabel, pick(data.daily, "service_date"), "Extra wait by day and line");
   return [
     ...reliabilityHeader("report"),
-    el(
-      "p",
-      {},
-      `${c.days} service days measured from ${c.first_day} to ${c.last_day}, ${c.weekdays} of them weekdays. `,
-      c.outage_hours ? `${c.outage_hours} hours when the collector was down are left out, not estimated.` : "",
-    ),
+    most
+      ? el("section", { class: "answer" },
+          el("h2", {}, `On weekdays, Line ${most.route_id} riders wait ${most.ewt_seconds} s longer than scheduled`),
+          el("p", {}, least !== most ? `Line ${least.route_id} is the closest to schedule, at ${ewtText(least.ewt_seconds)}. ` : "", `Averages over ${c.days} days since ${isoDay(c.first_day)}.`))
+      : null,
     c.days < EARLY_DAYS
       ? el("p", { class: "notice" }, `Early results: with ${c.days} days of data, one bad day moves these numbers. They firm up over the coming weeks.`)
       : null,
     el("h2", {}, "Extra wait by line"),
-    el(
-      "p",
-      { class: "muted" },
-      "Extra wait is how much longer than the schedule promises a rider who arrives at a random moment waits on average. Uneven gaps raise it even when trains run as often as scheduled. Below zero means waits were shorter than scheduled.",
-    ),
-    ewtTable(["weekday", "weekend"], (k) => (k === "weekday" ? "Weekdays" : "Weekends and holidays"), pick(data.lines, "days")),
-    el("h2", {}, "By time of day on weekdays"),
-    ewtTable(
-      periods.map((p) => p.key),
-      (k) => {
-        const p = data.period_labels.find((x) => x.key === k);
-        return [p.label, el("span", { class: "detail muted small" }, p.hours)];
-      },
-      pick(data.periods, "period"),
-    ),
-    missing.length
-      ? el("p", { class: "muted small" }, `Not measured on a weekday yet: ${missing.map((p) => p.label.toLowerCase()).join(", ")}.`)
-      : null,
-    el("h2", {}, "Platforms with the most extra wait"),
-    el("p", { class: "muted" }, `All days, platforms with at least ${data.station_min_gaps} measured gaps. Terminals are excluded because trains wait there by design.`),
-    el(
-      "div",
-      { class: "card" },
-      el(
-        "ol",
-        { class: "gaps" },
-        data.stations.map((s) =>
-          el(
-            "li",
-            {},
-            el("strong", { class: "mins" }, ewtText(s.ewt_seconds)),
-            el(
-              "span",
-              {},
-              badge(s.route_id, { small: true }),
-              " ",
-              el("a", { href: `#/station/${s.station_key}` }, s.station_name),
-              ` ${s.platform.toLowerCase()} towards ${s.towards}`,
-              el("span", { class: "detail muted small" }, `${s.long_pct}% long gaps, ${numberFmt.format(s.gaps)} gaps measured`),
-            ),
-          ),
-        ),
-      ),
-    ),
+    ewtTable(["weekday", "weekend"], (k) => (k === "weekday" ? "Weekdays" : "Weekends, holidays"), pick(data.lines, "days"), "Extra wait by line"),
+    unmeasured.length ? el("p", { class: "muted small" }, `${lineWords(unmeasured)}: not measured, as TTC publishes too little live data.`) : null,
+    el("div", { class: "folds" },
+      disclosure("report-periods", foldLabel("Time of day, weekdays"), busiest ? `Worst: Line ${busiest.route_id}, ${data.period_labels.find((p) => p.key === busiest.period).label.toLowerCase()}` : null,
+        ewtTable(periods.map((p) => p.key), (k) => {
+          const p = data.period_labels.find((x) => x.key === k);
+          return [p.label, el("span", { class: "detail muted small" }, p.hours)];
+        }, pick(data.periods, "period"), "Extra wait by time of day and line"),
+        missing.length ? el("p", { class: "muted small" }, `Not measured on a weekday yet: ${missing.map((p) => p.label.toLowerCase()).join(", ")}.`) : null),
+      platform
+        ? disclosure("report-platforms", foldLabel("Platforms with the most extra wait"), platform.station_name,
+            topList("platforms", data.stations.map((s) => rankRow(missText(s.ewt_seconds),
+              [badge(s.route_id, { small: true }), el("span", {}, el("a", { href: `#/station/${s.station_key}` }, s.station_name), ` ${s.platform.replace(/^\w+/, (w) => w.toLowerCase())}`)],
+              `${s.long_pct}% long gaps, ${numberFmt.format(s.gaps)} gaps measured`))),
+            el("p", { class: "muted small" }, `Platforms with at least ${data.station_min_gaps} measured gaps. The ends of lines are left out because trains wait there by design.`))
+        : null,
+      disclosure("report-days", foldLabel("Day by day"), plural(dates.length, "day", "days"),
+        byDay(dates.slice(0, 14)),
+        dates.length > 14 ? el("details", { class: "more-items", "data-key": "report-days-more" }, el("summary", {}, `Show ${dates.length - 14} earlier days`), byDay(dates.slice(14))) : null),
+      data.weather.length
+        ? disclosure("report-rain", foldLabel("Rain and dry hours"), `${rainHours} rainy hours`,
+            ewtTable(["dry", "rain"], (k) => [k === "dry" ? "Dry" : "Rain", el("span", { class: "detail muted small" }, `${numberFmt.format(maxHours(data.weather, k))} hours`)], pick(data.weather, "conditions"), "Extra wait in dry and rainy hours by line"),
+            el("p", { class: "muted small" }, "Each hour is matched to Environment Canada's observation at Toronto City, downtown.", rainHours < 24 ? " Too few rainy hours so far to say whether rain changes anything." : ""))
+        : null,
+      bikeTripsFold(data.bike_trips),
+      disclosure("report-method", foldLabel("How this is measured"), null,
+        el("p", {}, "Extra wait is how much longer than the schedule promises a rider who arrives at a random moment waits on average. Uneven gaps raise it even when trains run as often as scheduled. Below zero means waits were shorter than scheduled."),
+        el("p", {}, "Gaps are measured between inferred train arrivals at each platform and compared with that platform's scheduled gap for the hour. Gaps spanning a collector outage, at the ends of lines, or caused by work trains outside service hours are excluded.", c.outage_hours ? ` ${c.outage_hours} hours when the collector was down are left out, not estimated.` : ""),
+        el("p", {}, el("a", { href: "https://github.com/MavenTheKeen/torontrack/blob/main/docs/reliability.md" }, "Full definitions")))),
     surfaceSection(data.surface),
-    bikeTripsSection(data.bike_trips),
-    el("h2", {}, "Rain and dry hours"),
-    el(
-      "p",
-      { class: "muted" },
-      "Each hour is matched to Environment Canada's observation at Toronto City, downtown. ",
-      rainHours < 24 ? `Only ${rainHours} rainy hours so far, too few to say whether rain changes anything.` : `${rainHours} rainy hours so far.`,
-    ),
-    ewtTable(
-      ["dry", "rain"],
-      (k) => [k === "dry" ? "Dry" : "Rain", el("span", { class: "detail muted small" }, `${maxHours(data.weather, k)} hours`)],
-      pick(data.weather, "conditions"),
-    ),
-    el("h2", {}, "Day by day"),
-    ewtTable(
-      dates,
-      (d) => {
-        const day = data.daily.find((r) => r.service_date === d);
-        return [shortDayFmt.format(new Date(`${d}T00:00:00Z`)), el("span", { class: "detail muted small" }, DAY_TYPE_LABELS[day.day_type] || day.day_type)];
-      },
-      pick(data.daily, "service_date"),
-    ),
-    el(
-      "p",
-      { class: "muted small" },
-      "Method: gaps are measured between inferred train arrivals at each platform and compared with that platform's scheduled headway for the hour. A long gap exceeds twice the scheduled headway and the headway plus 5 minutes. Gaps spanning a collector outage, at terminals, or caused by work trains outside service hours are excluded. ",
-      el("a", { href: "https://github.com/MavenTheKeen/torontrack/blob/main/docs/reliability.md" }, "Full definitions"),
-    ),
   ];
 }
 
@@ -997,7 +831,8 @@ function replayGaps(data) {
 }
 
 function replayChart(data, gaps, colour) {
-  const W = 1000, L = 150, R = 12, top = 28, rowH = 16;
+  // Drawn at its size on screen, so labels stay readable; a phone scrolls it sideways.
+  const W = Math.max(720, Math.min(1070, main.clientWidth - 48)), L = 158, R = 24, top = 28, rowH = 18;
   const n = data.stations.length;
   const H = top + rowH * (n - 1) + 24;
   const t0 = Date.parse(data.start) / 1000, t1 = Date.parse(data.end) / 1000;
@@ -1020,7 +855,7 @@ function replayChart(data, gaps, colour) {
   const svg = svgNode("svg", { viewBox: `0 0 ${W} ${H}`, class: "replay-svg", role: "img", "aria-label": `Time-distance chart of ${data.trains.length} trains` },
     ticks.flatMap((t) => [svgNode("line", { class: "replay-grid", x1: x(t), x2: x(t), y1: top - 6, y2: H - 18 }),
       svgNode("text", { class: "replay-label", x: x(t), y: 12, "text-anchor": "middle" }, timeFmt.format(new Date(t * 1000)))]),
-    data.stations.map((s, i) => svgNode("text", { class: "replay-label", x: L - 8, y: y(i) + 4, "text-anchor": "end" }, s.name)),
+    data.stations.map((s, i) => svgNode("text", { class: "replay-label", x: L - 8, y: y(i) + 4, "text-anchor": "end" }, s.name.replace("Metropolitan Centre", "Metro Ctr"))),
     gaps.map((g) => svgNode("line", { class: "replay-gap", x1: x(g.from), x2: x(g.to), y1: y(g.station), y2: y(g.station) },
       svgNode("title", {}, `${durationText(g.to - g.from)} gap at ${data.stations[g.station].name}, ${timeFmt.format(new Date(g.from * 1000))}`))),
     paths,
@@ -1082,14 +917,14 @@ async function renderReplay(lineParam) {
   });
   return [
     ...reliabilityHeader("replay"),
-    el("h2", {}, "Day replay"),
-    el("p", { class: "muted" }, "Every train on a line over three hours, from the arrivals this site measured. Each line is a train: the steeper, the faster. Red bars are gaps between trains over twice as long as usual at that station."),
+    el("section", { class: "answer" },
+      el("h2", {}, !data.trains.length ? "No trains were measured in these hours"
+        : worst ? `Longest gap: ${durationText(worst.to - worst.from)} at ${data.stations[worst.station].name}` : "No unusual gaps in these hours"),
+      data.trains.length ? el("p", {}, `${plural(data.trains.length, "train", "trains")} on Line ${line}, ${isoDay(data.day)}${worst ? `. The gap began at ${timeFmt.format(new Date(worst.from * 1000))}` : "."}`) : null),
     form,
-    el("p", {}, data.trains.length
-      ? `${plural(data.trains.length, "train", "trains")}. ${worst ? `Longest unusual gap: ${durationText(worst.to - worst.from)} at ${data.stations[worst.station].name}, ${timeFmt.format(new Date(worst.from * 1000)).replace(/\.$/, "")}.` : "No unusual gaps."}`
-      : "No trains were measured in these hours."),
     el("p", { class: "agenda-actions" }, play, readout),
-    el("div", { class: "replay-chart card", tabindex: "0", role: "region", "aria-label": "Replay chart; scroll sideways on a small screen" }, chart.svg),
-    el("p", { class: "muted small" }, "Arrivals are inferred from TTC's predictions (see Reliability). The last 90 days are kept."),
+    el("div", { class: "replay-chart", tabindex: "0", role: "region", "aria-label": "Replay chart; scroll sideways on a small screen" }, chart.svg),
+    el("ul", { class: "replay-key small muted" }, el("li", { class: "train-key" }, "A train: the steeper, the faster"), el("li", { class: "gap-key" }, "A gap over twice the usual at that station")),
+    el("p", { class: "muted small" }, "Arrivals are inferred from TTC's predictions. The last 90 days are kept."),
   ];
 }
