@@ -3,9 +3,10 @@
 The Findings page (`#/findings`, `GET /api/findings`; charts draw in as they scroll into
 view unless motion is reduced) compares the sources collected here
 and states what they show, each with its method, period and sources. Each finding carries
-a headline number (`stat`), shown on its card and in a row of tiles at the top of the
-page that link to the card, and its chart may mark one bar (`highlight`) as the one the
-headline is about. Findings are
+a headline number (`stat`), and its chart may mark one bar (`highlight`) as the one the
+headline is about. The strongest findings come first: three are shown in full and the rest
+open from their headlines. A comparison that found no real difference is marked
+(`no_effect`) and listed last, without its number. Findings are
 computed from the database by `transit.findings` and cached for an hour. A finding whose
 data is missing or too thin is left out rather than shown with a weak number, and the
 wording follows the result: a small difference is reported as no clear difference, or,

@@ -31,6 +31,14 @@ Barlow and headings and figures in Barlow Condensed, both served from this site 
 SIL Open Font License. Motion animates only transforms, opacity and SVG strokes, and stops
 entirely when the device asks for reduced motion.
 
+Every page follows the same order: the answer in a sentence, the figures it rests on, then
+the detail in rows that open (`disclosure()` in `core.js`), each showing its short answer
+while closed. Red is used only for what TTC has confirmed; this site's own unconfirmed
+readings are yellow and labelled as possible. The Status page lists the lines first, then
+a diagram of the network marking where service is held up. Pages have a loading outline, a
+sentence when there is nothing to show, a notice when a refresh fails or data is old, and
+an error page that offers to try again.
+
 ## Endpoints
 
 | Path | Returns |
@@ -178,7 +186,8 @@ page and never sent anywhere; it needs HTTPS (or localhost).
 
 The layers button beside the search opens a panel with a switch for each layer (subway,
 regional trains, buses and streetcars, Bike Share, elevator outages, station entrances,
-roadwork, events, food inspections, bike lanes, bike parking and parking) and a legend.
+roadwork, events, food inspections, bike lanes, bike parking and parking) and a legend. A short key at the lower left always names the dots
+currently drawn, beside the time of the last update.
 Roadwork, events, food inspections, bike lanes, bike parking and parking start off. Markers are icon badges
 from `static/icons.js`, the same icons the legend shows, and each layer appears from the zoom
 level where it stays readable: buses and streetcars are small dots across the city and icons
