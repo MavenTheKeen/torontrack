@@ -682,12 +682,27 @@ def test_page_scripts_load_in_order_and_are_cached_for_offline_use():
     static = Path(__file__).resolve().parents[1] / "src" / "transit" / "web" / "static"
     page = (static / "index.html").read_text(encoding="utf-8")
     listed = re.findall(r'<script src="/static/js/([\w-]+\.js)" defer>', page)
-    assert sorted(listed) == sorted(p.name for p in (static / "js").glob("*.js"))
     assert listed[-1] == "boot.js"  # Starts the page, once everything is declared.
+    # The map's scripts load when a map is opened (loadMapScripts in shared.js).
+    shared = (static / "js" / "shared.js").read_text(encoding="utf-8")
+    on_the_map = re.findall(r'"([\w/-]+\.js)"', re.search(r"MAP_SCRIPTS = \[(.*?)\]", shared)[1])
+    for_map = [name.removeprefix("js/") for name in on_the_map if name.startswith("js/")]
+    assert sorted(listed + for_map) == sorted(p.name for p in (static / "js").glob("*.js"))
+    assert not any(f'src="/static/{name}"' in page for name in on_the_map)
     shell = (static / "sw.js").read_text(encoding="utf-8")
     assert all(f'"/static/js/{name}"' in shell for name in listed)
+    assert all(f'"/static/{name}"' in shell for name in on_the_map)
+    # Other pages open without the map's scripts, so they must not call into them; boot.js
+    # calls these two only once the map's scripts are there.
+    only_map = set()
+    for name in on_the_map:
+        source = (static / name).read_text(encoding="utf-8")
+        only_map |= set(re.findall(r"^(?:async )?function (\w+)", source, re.M))
+    elsewhere = "".join((static / "js" / name).read_text(encoding="utf-8") for name in listed)
+    called = {n for n in only_map if re.search(rf"(?<![\w.]){n}\(", elsewhere)}
+    assert called == {"renderMap", "mapCleanup"}
     names = []
-    for name in listed:
+    for name in listed + for_map:
         source = (static / "js" / name).read_text(encoding="utf-8")
         assert source.startswith('"use strict";')
         names += re.findall(r"^(?:async )?function (\w+)|^(?:const|let) (\w+)", source, re.M)
@@ -712,3 +727,23 @@ def test_a_bounded_cache_drops_its_oldest_keys():
     for key in "abc":
         assert cache.get(key, lambda k=key: k.upper()) == key.upper()
     assert list(cache.cache.items) == ["b", "c"]
+
+
+def test_a_body_the_browser_already_has_is_not_sent_again():
+    from fastapi import FastAPI
+    from fastapi.middleware.gzip import GZipMiddleware
+
+    from transit.web.app import Encoded
+
+    entry = Encoded({"rows": list(range(1000))})
+    app = FastAPI()
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
+    app.get("/x")(lambda: entry.response())
+    client = TestClient(app)
+    first = client.get("/x")
+    tag = first.headers["etag"]
+    assert first.status_code == 200 and len(first.json()["rows"]) == 1000
+    again = client.get("/x", headers={"If-None-Match": tag})
+    assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == tag
+    assert client.get("/x", headers={"If-None-Match": 'W/"other"'}).status_code == 200
+    assert Encoded({"rows": []}).response().headers["etag"] != tag

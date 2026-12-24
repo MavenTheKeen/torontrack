@@ -385,7 +385,10 @@ export async function renderSimulator() {
   }
 
   // ---- The clock ----
-  let previous = null, told = 0;
+  // The 3D view is the costly part. It is drawn on every frame only while the camera moves;
+  // otherwise PLAY_FPS times a second, and PAUSED_FPS for the halos and rings when paused.
+  const PLAY_FPS = 30, PAUSED_FPS = 12;
+  let previous = null, told = 0, drawnAt = 0, slot = null;
   function frame(now) {
     if (!root.isConnected) {
       observer.disconnect();
@@ -409,7 +412,12 @@ export async function renderSimulator() {
         playText();
       }
     }
-    if (stage.dataset.offscreen !== "yes") view?.draw(state.sim, { between: Math.min(1, state.debt / STEP), selected: state.station, now, dt });
+    const next = Math.floor((now * (state.playing ? PLAY_FPS : PAUSED_FPS)) / 1000);
+    if (view && stage.dataset.offscreen !== "yes" && (next !== slot || view.cameraMoving())) {
+      slot = next;
+      view.draw(state.sim, { between: Math.min(1, state.debt / STEP), selected: state.station, now, dt: Math.min(0.1, (now - drawnAt) / 1000) });
+      drawnAt = now;
+    }
     if (now - told > 200) {
       told = now;
       tell();

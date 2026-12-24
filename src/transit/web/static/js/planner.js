@@ -95,11 +95,6 @@ function textOn(hex) {
   return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160 ? "#141d3b" : "#ffffff";
 }
 
-function durationText(seconds) {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
 function insidePlanner(view, [lon, lat]) {
   const [west, south, east, north] = view.planner.extent;
   return lon >= west && lon <= east && lat >= south && lat <= north;

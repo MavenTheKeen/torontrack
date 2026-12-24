@@ -451,6 +451,7 @@ step.
 | `index.html` | One page; loads every script with `defer`. |
 | `js/boot.js` | Hash router (`#/map`, `#/line/1`, `#/stop/1234` ...), Explore page, refresh loop. |
 | `js/core.js` | Shared helpers (`el`, `api`), Status page, weather icons. |
+| `js/shared.js` | Helpers the pages and the map share, the stop page, and loading the map's scripts when a map is first opened. |
 | `js/transit-pages.js`, `pages.js`, `planner.js` | Line, station, reliability, findings, data and planner pages. |
 | `js/map-view.js`, `map-layers.js`, `map-streets.js` | The map: kinds (Transit, Food, City, Streets, Weather), layers, panels, legend. |
 | `motion.js` | Vehicle motion between refreshes (tested from Python with Playwright). |
@@ -1027,6 +1028,7 @@ they add, for example `0019_unlogged_current_state.sql`, `0034_site_checks_and_p
 | `theme.js` | Applies the visitor's light or dark choice before the page draws. |
 | `icons.js` | Line icons drawn on a 24-unit grid, used as inline SVG and map images. |
 | `js/core.js` | Shared helpers (`el`, `api`), the Status page and weather icons. |
+| `js/shared.js` | Helpers the pages and the map share, the stop page, and loading the map's scripts when a map is first opened. |
 | `js/boot.js` | The hash router, the Explore page and the 20-second refresh loop. |
 | `js/transit-pages.js`, `js/pages.js` | Line, station, reliability, findings, events, data and developer pages. |
 | `js/planner.js` | The trip planner panel. |

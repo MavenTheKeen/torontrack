@@ -99,6 +99,12 @@ estimate waits rather than backing up, and a correction over about 250 m (a deto
 report long missing) glides in 1.2 seconds. Heading arrows turn at up to 180 degrees a
 second instead of snapping at each corner of the route.
 
+Each update has the map drawn twice, so one is sent only when a vehicle on screen has moved
+a pixel, turned or changed (`vehiclesChanged`). The ring around the visitor's location is an
+element over the map, stepped 12 times a second (`pace` in `static/js/shared.js`); as a map
+layer it had the whole map redrawn on every frame. The map's scripts load when a map is
+first opened (`loadMapScripts`).
+
 - **Subway trains** follow TTC's predicted arrival at the next station: a train runs from
   the previous station to the next over the scheduled run time, arriving at the predicted
   time, and waits there until a refresh says it has left. `/api/trains` gives each train's

@@ -494,6 +494,7 @@ function conditionIcon(condition, at) {
 const TIP_ICON_KIND = { rain: "umbrella", thunderstorms: "umbrella" };
 
 function wxIcon(kind, cls = "wx") {
+  pace();
   return svgNode("svg", { class: `${cls} wx-${kind}`, viewBox: "0 0 48 48", "aria-hidden": "true", focusable: "false" },
     (WX_ICONS[kind] || WX_ICONS.warning)());
 }

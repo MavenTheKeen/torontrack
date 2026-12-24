@@ -467,6 +467,7 @@ function arrivalMins(minutes, extra = null, key = null) {
   const share = Math.max(0, Math.min(1, minutes / 10));
   const fill = svgNode("circle", { class: "ring-fill", cx: 10, cy: 10, r: 7.5, pathLength: 1 });
   fill.style.strokeDashoffset = (1 - share).toFixed(3); // Through the CSSOM: the CSP allows no style attributes.
+  if (minutes === 0) pace();
   return el("span", { class: `mins countdown${minutes === 0 ? " due" : ""}`, "data-count": key },
     svgNode("svg", { class: "ring", viewBox: "0 0 20 20", "aria-hidden": "true" },
       svgNode("circle", { class: "ring-track", cx: 10, cy: 10, r: 7.5 }), fill),

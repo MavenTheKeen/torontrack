@@ -2,10 +2,6 @@
 // The map page: overlays, sheets, location and live refresh.
 // One of the site's scripts, loaded in order by index.html; they share one scope.
 
-function lineColour(id) {
-  return (lines.find((l) => l.id === id) || {}).color || "#777";
-}
-
 function addOverlayLayers(map, data) {
   const { lines: lineFc, stations, entrances } = networkFeatures(data);
   const c = prefersDark() ? { casing: "#14161b", stationFill: "#1c1f25", stationStroke: "#eef1f8", label: "#eef1f8", halo: "#14161b", trainStroke: "#ffffff" } : { casing: "#ffffff", stationFill: "#ffffff", stationStroke: "#141d3b", label: "#141d3b", halo: "#ffffff", trainStroke: "#141d3b" };
@@ -444,6 +440,7 @@ function locate(view, button) {
       view.me = [position.coords.longitude, position.coords.latitude];
       view.accuracy = position.coords.accuracy;
       view.map.getSource("me").setData(featureCollection([circlePolygon(view.me, view.accuracy), point(view.me, {})]));
+      pulseMe(view);
       if (first) {
         first = false;
         flyTo(view, view.me);
@@ -463,18 +460,16 @@ function locate(view, button) {
   );
 }
 
+// The ring around the visitor's location is an element over the map, stepped by pace().
+// Drawn as a map layer, it had the whole map redrawn on every frame.
 function pulseMe(view) {
-  if (reduceMotion()) return;
-  const step = (now) => {
-    if (!activeMap || activeMap !== view) return;
-    if (view.me && view.map.getLayer("me-pulse")) {
-      const t = (now % 2000) / 2000;
-      view.map.setPaintProperty("me-pulse", "circle-radius", 9 + t * 18);
-      view.map.setPaintProperty("me-pulse", "circle-opacity", 0.3 * (1 - t));
-    }
-    view.pulse = requestAnimationFrame(step);
-  };
-  view.pulse = requestAnimationFrame(step);
+  if (reduceMotion() || !view.me) return;
+  if (!view.meMarker) {
+    const node = el("div", { class: "me-marker", "aria-hidden": "true" }, el("span", { class: "me-ring" }), el("span", { class: "me-dot" }));
+    view.meMarker = new maplibre.Marker({ element: node }).setLngLat(view.me).addTo(view.map);
+  }
+  view.meMarker.setLngLat(view.me);
+  pace();
 }
 
 // The time the fastest vehicle takes to move a pixel at this zoom and latitude.
@@ -520,7 +515,6 @@ function mapCleanup() {
   activeMap = null;
   view.timers.forEach(clearInterval);
   Object.values(view.animations || {}).forEach(cancelAnimationFrame);
-  cancelAnimationFrame(view.pulse);
   view.watch?.stop();
   mapState.view = { center: view.map.getCenter().toArray(), zoom: view.map.getZoom() };
   view.map.remove();
@@ -702,70 +696,6 @@ function chip(label, pressed, onClick, extra = {}) {
   return button;
 }
 
-// A text page for each bus or streetcar stop: the same estimates as the map's panel.
-async function renderStop(id) {
-  const [data, traffic] = await Promise.all([
-    api(`/api/stops/${encodeURIComponent(id)}`),
-    api(`/api/stops/${encodeURIComponent(id)}/traffic`).catch(() => null),
-  ]);
-  const routes = [];
-  for (const r of data.routes) {
-    let entry = routes.find((x) => x.route_id === r.route_id);
-    if (!entry) routes.push((entry = { ...r, towards: [] }));
-    entry.towards.push(r.towards);
-  }
-  return [
-    el("p", { class: "eyebrow" }, stopKicker(data.stop)),
-    titleRow(el("h1", {}, data.stop.name), "stop", id, data.stop.name),
-    el("h2", {}, "Next vehicles"),
-    el("div", { class: "card stop-next" }, stopArrivals(data)),
-    el("p", { class: "muted small" }, `${estimateNote(id)} They assume the vehicle keeps the schedule's pace.`),
-    el("h2", {}, "Routes at this stop"),
-    el(
-      "ul",
-      { class: "card plain-list routes-here" },
-      routes.map((r) => el("li", {}, el("span", { class: "with-badge" }, el("span", { class: `route-pill ${r.mode}` }, r.short_name), el("span", {}, `${r.long_name} towards ${r.towards.join(" or ")}`)))),
-    ),
-    stopTraffic(traffic, routes),
-    el("p", {}, el("a", { href: `#/map` }, "Open the map")),
-  ];
-}
-
-// Routes that share the last few stops have the same figures: one row for them all.
-function sameStretch(routes) {
-  const rows = new Map();
-  for (const t of routes) {
-    const key = [t.metres, t.minutes, t.usual_minutes].join();
-    if (rows.has(key)) rows.get(key)[1].push(t.route);
-    else rows.set(key, [t, [t.route]]);
-  }
-  return [...rows.values()];
-}
-
-// The street on the way in: how fast buses covered the last few stops before this one,
-// against the usual for the hour (/api/stops/{id}/traffic).
-function stopTraffic(traffic, routes) {
-  if (!traffic || !traffic.routes.length) return null;
-  const pill = (routeId) => {
-    const r = routes.find((x) => x.route_id === routeId);
-    return el("span", { class: `route-pill ${r ? r.mode : "bus"}` }, r ? r.short_name : routeId);
-  };
-  return [
-    el("h2", {}, "Traffic on the way in"),
-    el("ul", { class: "card plain-list" }, sameStretch(traffic.routes).map(([t, ids]) => {
-      const pct = Math.round((1 / t.ratio - 1) * 100);
-      const pace = pct >= 5 ? `taking ${pct}% longer than usual` : pct <= -5 ? `${-pct}% quicker than usual` : "about the usual pace";
-      const slow = t.slowest.ratio && t.slowest.ratio < 0.75 && t.slowest.from_name
-        ? `Slowest: ${t.slowest.from_name} to ${t.slowest.to_name}.` : "";
-      return el("li", {},
-        el("span", { class: "with-badge" }, ids.map(pill),
-          el("span", {}, `${ids.length > 1 ? "On the same streets" : `Towards ${t.towards}`}: ${pace}, ${t.minutes} min over the last ${(t.metres / 1000).toFixed(1)} km (usually ${t.usual_minutes}).`)),
-        slow ? el("p", { class: "muted small" }, slow) : null);
-    })),
-    el("p", { class: "muted small" }, "Measured from bus and streetcar positions over the last half hour."),
-  ];
-}
-
 async function renderMap(focusKey) {
   const [data, trains, hasBasemap] = await Promise.all([
     api("/api/map"),
@@ -815,7 +745,7 @@ async function renderMap(focusKey) {
 
   const view = {
     map: null, dockKey, timers: [], watch: null, data, trains, coords: coordsOf(data), sheet, sheetBody, status, me: null, accuracy: 0, selected: null,
-    pulse: 0, trainFeatures: null, vehicleFeatures: null, surfaceStops: new Map(), surfaceRoutes: new Map(), route: null,
+    trainFeatures: null, vehicleFeatures: null, surfaceStops: new Map(), surfaceRoutes: new Map(), route: null,
     regional: null, regionalTrains: null, regionalTrainFeatures: null, roads: null, events: null,
     planner: null, plan: null, guide: null, page, guideTop, guideBar,
   };
@@ -1280,7 +1210,6 @@ async function renderMap(focusKey) {
           openSheet(view, "station", s.key);
         }
       }
-      pulseMe(view);
       // Compact attribution opens expanded on narrow screens; start it collapsed.
       container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
     });
