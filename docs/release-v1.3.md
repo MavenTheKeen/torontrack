@@ -1,7 +1,5 @@
 # Torontrack 1.3
 
-Draft. Not yet released.
-
 Torontrack 1.3 adds a 3D subway simulator with a live mode, a delay forecast tested on days it
 had never seen, and My trip. Every page has been redesigned, and the site sends and draws less.
 
