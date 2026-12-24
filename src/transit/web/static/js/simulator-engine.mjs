@@ -324,9 +324,9 @@ export function targetHeadway(line, sim) {
   return sim.headway || line.headwayAt(sim.t);
 }
 
-export function addIncident(line, sim, { kind, station, direction = 0 }) {
-  const type = INCIDENTS[kind];
-  const incident = { kind, station, direction, from: sim.t, until: sim.t + type.minutes * 60 };
+// `minutes` replaces the kind's own length, for replaying a delay that was logged.
+export function addIncident(line, sim, { kind, station, direction = 0, minutes = INCIDENTS[kind].minutes }) {
+  const incident = { kind, station, direction, from: sim.t, until: sim.t + minutes * 60 };
   sim.incidents.push(incident);
   return incident;
 }

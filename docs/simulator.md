@@ -52,6 +52,28 @@ Changing the time of day or the time between trains restarts from a settled serv
 Crowding levels are riders waiting on one platform: quiet under 120, busy under 300,
 crowded under 650, packed above that.
 
+## Replaying past delays
+
+`scripts/simulator_replays.py` runs past Line 1 delays through the model and measures how far
+it is from the trains that were measured. The rules, fixed before any delay was looked at:
+
+1. A candidate is a Line 1 entry of at least 10 minutes in the TTC's delay log, from
+   10 October to 23 December 2026, at one identified station with a direction, between 7 a.m.
+   and 10 p.m. Union and the two ends of the line are left out.
+2. No other entry of that length falls between an hour before it and 90 minutes after it.
+3. Trains were measured in every ten minutes of that time, in both directions.
+4. The usual times come from an earlier day with the same kind of service and no entry of that
+   length, never from the day of the delay.
+5. Three candidates are drawn with a fixed seed. Faults may be looked for only in the others.
+   If the model changes after the three are seen, they no longer count and three more are
+   drawn.
+
+The model is given the arrivals measured up to the delay and the log's station, direction and
+length. Everything it is scored on comes later: the arrival times of the trains already
+running in that direction, the longest gap from the station onward, and how long until gaps
+over 1.8 times the usual end. Two simple guesses are scored the same way: that nothing
+happens, and that every train yet to pass the station is late by the logged minutes.
+
 ## Files
 
 | File | Role |
