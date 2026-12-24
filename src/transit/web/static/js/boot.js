@@ -84,22 +84,21 @@ async function renderData() {
   const growth = data.growth;
   const dayLabel = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric" });
   return [
-    el("h1", {}, "Data on this site"),
-    el("p", { class: "muted" }, "Everything Torontrack has collected, measured and loaded, counted live."),
-    el("div", { class: "card tracker-total" },
+    el("h1", {}, "Data tracker"),
+    el("div", { class: "tracker-total" },
       el("p", { class: "tracker-number" }, tickingCount(data.total_rows, collectedPerDay)),
-      el("p", { class: "muted" }, `records in all · about ${numberFmt.format(Math.round(collectedPerDay))} more a day · ${(data.database_bytes / 1e9).toFixed(1)} GB database`)),
-    DATA_GROUPS.map(([group, title, note]) => {
+      el("p", {}, `records · about ${numberFmt.format(Math.round(collectedPerDay))} more a day · ${(data.database_bytes / 1e9).toFixed(1)} GB database`)),
+    el("div", { class: "count-groups" }, DATA_GROUPS.map(([group, title, note]) => {
       const sources = data.sources.filter((s) => s.group === group);
       return sources.length ? [
-        el("h2", {}, title),
-        el("p", { class: "muted small" }, note),
-        el("ul", { class: "grid bare" }, sources.map((s) => el("li", { class: "card stat" },
-          el("b", {}, tickingCount(s.rows, s.per_day)),
-          el("span", {}, s.label),
-          s.per_day ? el("span", {}, `+${numberFmt.format(s.per_day)} in the last 24 hours`) : null))),
+        el("section", {},
+          el("h2", {}, title),
+          el("p", { class: "muted small" }, note),
+          el("ul", { class: "count-list" }, sources.map((s) => el("li", {},
+            el("span", {}, s.label, s.per_day ? el("span", { class: "detail muted small" }, `+${numberFmt.format(s.per_day)} in the last 24 hours`) : null),
+            el("strong", {}, tickingCount(s.rows, s.per_day)))))),
       ] : null;
-    }),
+    })),
     growth.series.length ? [
       el("h2", {}, `Collected per day, last ${growth.days.length} days`),
       findingChart({
