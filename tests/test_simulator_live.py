@@ -179,8 +179,9 @@ def test_measured_arrivals_set_when_a_stop_was_last_served(live):
     assert last == [400, pytest.approx(2 * RUN_S), -1, 1]
 
 
-def open_live(browser, data, clock=NOW, failing=None, size=(390, 844)):  # noqa: F811
-    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+def open_live(browser, data, clock=NOW, failing=None, size=(390, 844), still=False):  # noqa: F811
+    motion = "reduce" if still else "no-preference"
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion=motion)
     errors = serve(page, failing=failing)
 
     def answer(route):

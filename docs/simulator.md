@@ -64,12 +64,35 @@ The TTC publishes no train positions for the subway. `/api/lines/1` works them o
 arrivals, so the page calls them estimated positions. `static/js/simulator-live.mjs`:
 
 - merges trains listed under several numbers with the same place and arrival;
-- reads new data every 20 seconds, and between readings moves each train towards its next
-  station so that it arrives when predicted;
+- reads new data every 20 seconds and works out where each train should be;
 - takes usual times from the last day with the same kind of service: weekday, Saturday, or
   Sunday, whose service the fixed-date holidays share;
 - charts the arrivals measured so far today (`/api/replay`);
 - shows no riders or crowds, because none are published.
+
+Predictions often slip between readings, so an estimate can stand still or move back.
+`static/js/simulator-motion.mjs` therefore treats it as a target. Each drawn train keeps its own
+position and speed, and runs so as to reach its next station when the newest prediction says,
+within normal acceleration and 80 km/h. A train ahead of its estimate slows or waits; it never
+runs backwards. One more than 1.5 stations away fades out and is put in its place. Trains stop at a
+station only when the data has them there, and nothing moves when the data is stale. With reduced
+motion the trains are placed again every five seconds, without fading.
+
+A train can be clicked, or picked with "Follow a train", to follow it close up with its next
+station and a countdown to the predicted arrival.
+
+Measured on six minutes of recorded data, 24 December 2026 (`scripts/live_motion.py measure`):
+
+| | Line 1 before | Line 1 after | Line 2 before | Line 2 after |
+| --- | --- | --- | --- | --- |
+| Backward moves of 5 m or more | 160 | 0 | 125 | 0 |
+| Jumps faster than 90 km/h | 287 | 0 | 225 | 0 |
+| Trains faded and moved | 0 | 2 | 0 | 1 |
+| Time spent standing | 53% | 21% | 48% | 17% |
+| Average distance from the estimate | 15 m | 175 m | 15 m | 200 m |
+
+The last row is the cost: a drawn train takes time to reach a new estimate. The estimates
+themselves have no published accuracy.
 
 "What if" copies the trains as they are into the model and starts the chosen delay. The model
 adds what is not known: the riders on board and waiting, at usual levels for the hour. From
@@ -160,6 +183,7 @@ scored, because the model's cannot be matched to real ones. Crowding is not chec
 | `static/js/simulator.mjs` | The page: controls, figures, time-distance chart, station list, clock |
 | `static/js/simulator-engine.mjs` | The model and its calibration |
 | `static/js/simulator-live.mjs` | Live trains: reading, placing and judging the data |
+| `static/js/simulator-motion.mjs` | Live trains: how they are drawn between and across refreshes |
 | `scripts/simulator_replays.py` | The replays of past delays |
 | `static/js/simulator-scene.mjs` | The 3D view |
 | `static/vendor/three/` | three.js, served from this site ([versions](../src/transit/web/static/vendor/README.md)) |
@@ -168,6 +192,7 @@ scored, because the model's cannot be matched to real ones. Crowding is not chec
 without WebGL: the controls, chart and station list remain. With reduced motion the
 simulation starts paused and the camera does not glide.
 
-Tests: `tests/test_simulator.py`, `test_simulator_live.py` and `test_simulator_replays.py`
+Tests: `tests/test_simulator.py`, `test_simulator_live.py`, `test_simulator_motion.py`
+and `test_simulator_replays.py`
 run the model and the page in headless Chromium with a
 stubbed API and the site's Content Security Policy.

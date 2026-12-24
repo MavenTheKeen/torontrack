@@ -1534,6 +1534,12 @@ body.sim-mode .updated { display: none; }
 .sim-round::before { content: ""; width: 12px; height: 14px; border: solid currentColor; border-width: 0 4px; }
 .sim-round.paused::before { width: 0; height: 0; border-width: 8px 0 8px 13px; border-color: transparent transparent transparent currentColor; margin-left: 3px; }
 .sim-tool { padding: 0 11px; }
+.sim-follow { display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; padding: 8px 8px 8px 12px; border: 1px solid #56648f; border-radius: var(--radius); background: #141d3bf2; }
+.sim-follow[hidden] { display: none; }
+.sim-follow p { display: grid; margin: 0; line-height: 1.3; min-width: 0; }
+.sim-follow span { font-size: 0.85rem; color: #a9b4d2; }
+.sim-follow strong { font-family: var(--display); font-size: 1.4rem; line-height: 1.1; min-height: 1.1em; font-variant-numeric: tabular-nums; }
+.sim-follow button { flex: none; }
 .sim-time select { padding: 0 6px; }
 .sim-tools { display: inline-flex; gap: 8px; }
 .sim-round:hover, .sim-tool:hover { border-color: var(--sun); color: var(--sun); }
@@ -1627,6 +1633,7 @@ body.sim-mode .updated { display: none; }
   .sim-panel { position: absolute; left: 16px; top: 156px; width: 348px; border: 1px solid var(--control-edge); border-radius: var(--radius); max-height: calc(100% - 172px); overflow-y: auto; }
   .sim-top { padding: 16px; }
   .sim-title h1 { font-size: 2.1rem; }
+  .sim-follow { margin-left: 368px; } /* Clear of the panel. */
   .sim-foot { padding: 40px 20px 16px 384px; background: linear-gradient(#0a102400, #0a1024e0 60%); }
   .sim-caption { font-size: 1.3rem; min-height: 0; }
   .sim-figure span { font-size: 0.85rem; }

@@ -274,6 +274,16 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
   const carBody = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.3, CAR_LENGTH * 0.94).translate(0, 0.15, 0), new THREE.MeshLambertMaterial({ color: "#f3f5fb", emissive: "#8d97b8", emissiveIntensity: 0.55 }), MAX_TRAINS * CARS);
   const carGlass = new THREE.InstancedMesh(new THREE.BoxGeometry(0.31, 0.1, CAR_LENGTH * 0.8).translate(0, 0.19, 0), new THREE.MeshBasicMaterial({ color: "#ffdf9a" }), MAX_TRAINS * CARS);
   const carRoof = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.03, CAR_LENGTH * 0.9).translate(0, 0.31, 0), new THREE.MeshBasicMaterial({ color: "#ffffff" }), MAX_TRAINS * CARS);
+  // A train fading in or out is drawn as a finer and finer pattern of dots: solid parts need
+  // no sorting that way.
+  const fades = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TRAINS * CARS).fill(1), 1);
+  for (const mesh of [carBody, carGlass, carRoof]) {
+    mesh.geometry.setAttribute("fade", fades);
+    mesh.material.onBeforeCompile = (shader) => {
+      shader.vertexShader = `attribute float fade;\nvarying float vFade;\n${shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = fade;")}`;
+      shader.fragmentShader = `varying float vFade;\n${shader.fragmentShader.replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vFade) discard;")}`;
+    };
+  }
   const halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAX_TRAINS);
   for (const mesh of [carBody, carGlass, carRoof, halo]) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -381,7 +391,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
   const cameraMoving = () => Boolean(glide) || dragging || performance.now() - movedAt < 250;
   controls.addEventListener("end", () => { dragging = false; });
   let following = null;
-  controls.addEventListener("start", () => { dragging = true; glide = null; following = null; });
+  controls.addEventListener("start", () => { dragging = true; glide = null; if (!trainsFirst) following = null; });
   const box = { w: 1, h: 1, left: 0, top: 0, bottom: 0 };
   // The whole line, fitted to the part of the canvas the panels leave open: try, measure
   // where the track lands on the screen, correct, and repeat.
@@ -447,7 +457,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     projected.set(x, y, z).project(camera);
     return { x: ((projected.x + 1) / 2) * box.w, y: ((1 - projected.y) / 2) * box.h, visible: projected.z < 1 };
   }
-  let down = null;
+  let down = null, trainsFirst = false;
   const pressed = (event) => { down = { x: event.clientX, y: event.clientY }; };
   const released = (event) => {
     if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 6) return;
@@ -459,10 +469,12 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
       const far = Math.hypot(s.x - at.x, s.y - at.y);
       if (s.visible && far < best.far) best = { far, station: i };
     });
-    if (camera.position.distanceTo(controls.target) < 90) {
+    // In Live a train can be picked from any distance.
+    const near = camera.position.distanceTo(controls.target) < 90;
+    if (near || trainsFirst) {
       for (const t of drawn) {
         const s = toScreen(t.x, 0.2, t.z);
-        const far = Math.hypot(s.x - at.x, s.y - at.y) + 4;
+        const far = Math.hypot(s.x - at.x, s.y - at.y) + (trainsFirst ? -6 : 4);
         if (s.visible && far < best.far) best = { far, train: t };
       }
     }
@@ -571,33 +583,34 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     const long = Math.min(1.2, Math.max(0.62, far / 85));
     drawn.length = 0;
     let c = 0, h = 0;
-    const addCar = (p, stopped) => {
+    const addCar = (p, stopped, fade = 1) => {
       quaternion.setFromAxisAngle(UP, Math.atan2(p.hx, p.hz));
       m4.compose(posV.set(p.x, 0.12, p.z), quaternion, scaleV.set(size, size, long));
       carBody.setMatrixAt(c, m4);
       carGlass.setMatrixAt(c, m4);
       carRoof.setMatrixAt(c, m4);
       carRoof.setColorAt(c, mixed.set(stopped ? "#ff2f74" : "#ffffff"));
+      fades.array[c] = fade;
       c += 1;
     };
-    const addHalo = (p, stopped) => {
+    const addHalo = (p, stopped, fade = 1) => {
       const pulse = stopped ? 1.35 + 0.35 * Math.sin(now / 180) : 1;
       m4.compose(posV.set(p.x, 0.11, p.z), quaternion.identity(), scaleV.setScalar(3.1 * long * pulse));
       halo.setMatrixAt(h, m4);
-      halo.setColorAt(h, mixed.copy(stopped ? HELD : LIT).multiplyScalar(stopped ? 1 : 0.32));
+      halo.setColorAt(h, mixed.copy(stopped ? HELD : LIT).multiplyScalar((stopped ? 1 : 0.32) * fade));
       h += 1;
     };
     for (const d of [0, 1]) {
-      for (const train of sim.trains[d]) {
+      for (const train of sim.leaving ? [...sim.trains[d], ...sim.leaving.filter((t) => t.d === d)] : sim.trains[d]) {
         if (h >= MAX_TRAINS) break;
         const pos = train.was + (train.pos - train.was) * between;
-        const stopped = train.held || (train.v < 0.5 && (train.at === null || train.at === undefined));
+        const stopped = !train.estimated && (train.held || (train.v < 0.5 && (train.at === null || train.at === undefined))); // In Live, only waiting for its estimate.
         for (let car = 0; car < CARS; car++) {
           const p = pointAt(d, Math.max(0, pos - car * CAR_LENGTH * UNIT_M * long + CAR_LENGTH * UNIT_M));
-          addCar(p, stopped);
+          addCar(p, stopped, train.fade);
         }
         const p = pointAt(d, Math.max(0, pos - CAR_LENGTH * UNIT_M * long * 1.5));
-        addHalo(p, stopped);
+        addHalo(p, stopped, train.fade);
         drawn.push({ d, id: train.id, x: p.x, z: p.z });
       }
     }
@@ -618,6 +631,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     }
     carBody.count = carGlass.count = carRoof.count = c;
     halo.count = h;
+    fades.needsUpdate = true;
     for (const mesh of [carBody, carGlass, carRoof, halo]) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -675,6 +689,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
       chosen.scale.setScalar(disc);
     }
 
+    controls.zoomToCursor = !following; // It would pull the view off the train.
     if (following) {
       const train = drawn.find((t) => t.d === following.d && t.id === following.id);
       if (!train) following = null;
@@ -683,6 +698,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
         Object.assign(following, { x: train.x, z: train.z });
         controls.target.add(shift);
         camera.position.add(shift);
+        if (glide) for (const v of [glide.from, glide.fromTarget, glide.to.position, glide.to.target]) v.add(shift);
       }
     }
     if (frames % 6 === 1) paintTrack(sim);
@@ -702,13 +718,20 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     showAll: (ms) => flyTo(overview(), ms),
     showTrip,
     seeTrip: (ms) => trip.points.length && flyTo(overview(trip.points.map((p) => [p.x, p.z])), ms),
-    follow(train) {
+    pickTrainsFirst(on) { trainsFirst = on; },
+    // The train being followed, or null once the view is dragged or moved elsewhere.
+    followed: () => following && { d: following.d, id: following.id },
+    unfollow() { following = null; },
+    follow(train, far = 18, ms = 0) {
       const at = drawn.find((t) => t.d === train.d && t.id === train.id);
       if (!at) return;
-      const to = centred(new THREE.Vector3(at.x, 0.2, at.z), new THREE.Vector3(0.2, 0.5, 0.8).normalize(), 18);
-      glide = null;
-      camera.position.copy(to.position);
-      controls.target.copy(to.target);
+      const to = centred(new THREE.Vector3(at.x, 0.2, at.z), new THREE.Vector3(0.2, 0.5, 0.8).normalize(), far);
+      if (ms && !reduceMotion()) glide = { from: camera.position.clone(), fromTarget: controls.target.clone(), to, begun: performance.now(), ms };
+      else {
+        glide = null;
+        camera.position.copy(to.position);
+        controls.target.copy(to.target);
+      }
       following = { d: train.d, id: train.id, x: at.x, z: at.z };
     },
     start() {

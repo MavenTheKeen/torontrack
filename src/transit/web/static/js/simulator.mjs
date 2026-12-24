@@ -7,8 +7,9 @@ import {
   addIncident, calibrate, cloneSim, createSim, createSimFrom, crowdLevel, makeLine, step, summary,
 } from "./simulator-engine.mjs";
 import {
-  POLL_S, STALE_S, dayKind, judge, lastDayLike, placeTrain, readLive, replayLog, serviceDay, serviceSeconds, serviceSpan,
+  POLL_S, dayKind, judge, lastDayLike, readLive, replayLog, serviceDay, serviceSeconds, serviceSpan,
 } from "./simulator-live.mjs";
+import { createMotion, nextStop } from "./simulator-motion.mjs";
 
 const SIMULATED = ["1", "2"];
 const WINDOWS = [5, 8, 11, 14, 17, 20, 23]; // Three-hour replays that cover the service day.
@@ -17,8 +18,8 @@ const FIRST = { time: 8 * 3600, station: "bloor-yonge", kind: "medical", directi
 const CHART_S = 3000;
 const CHART_LABELS = ["finch", "eglinton", "bloor-yonge", "union", "st-george", "cedarvale", "wilson", "vaughan-metropolitan-centre", "kipling", "jane", "dundas-west", "pape", "victoria-park", "kennedy"];
 const HOLIDAYS = new Set(["01-01", "07-01", "12-25", "12-26"]);
-const GLIDE_S = 4; // A train moves to a newer estimate over this long.
 const HISTORY_S = 60; // How often Live reads the arrivals measured so far today.
+const FOLLOW_FAR = 9; // How close the view gets to a followed live train.
 const STILL_S = 5; // With reduced motion, trains are placed again this often.
 const models = new Map(); // Calibrated lines by line and kind of day, kept while the site is open.
 
@@ -103,6 +104,9 @@ export async function renderSimulator(which) {
   const speed = el("select", { "aria-label": "Speed" }, SPEEDS.map((x) => el("option", { value: x, selected: x === state.speed ? "" : null }, `${x}×`)));
   const wide = el("button", { type: "button", class: "sim-tool" }, "Whole line");
   const ride = el("button", { type: "button", class: "sim-tool" }, "Follow a train");
+  const followTexts = [el("span", {}), el("b", {}), el("strong", {})];
+  const unfollow = el("button", { type: "button", class: "sim-tool" }, "Stop following");
+  const follow = el("div", { class: "sim-follow", hidden: "" }, el("p", {}, followTexts), unfollow);
   const caption = el("p", { class: "sim-caption", "aria-hidden": "true" });
   const outlook = el("p", { class: "sim-outlook", hidden: "" });
   const announce = el("p", { class: "sr-only", role: "status" });
@@ -174,7 +178,8 @@ export async function renderSimulator(which) {
     el("div", { class: "sim-top" },
       el("div", { class: "sim-title" }, el("h1", {}, `Line ${LINE} simulator`), modePick, tag),
       viewLinks(`Line ${LINE}`),
-      el("div", { class: "sim-time" }, play, clock, speed, el("span", { class: "sim-tools" }, wide, ride))),
+      el("div", { class: "sim-time" }, play, clock, speed, el("span", { class: "sim-tools" }, wide, ride)),
+      follow),
     el("div", { class: "sim-foot" }, key, caption, outlook, el("div", { class: "sim-figures" }, Object.values(figures).map((f) => f.node))));
   const calibration = line.calibration;
   const trip = (seconds) => `${Math.round(seconds / 60)} min`;
@@ -217,7 +222,7 @@ export async function renderSimulator(which) {
   const live = {
     data: null, verdict: { state: "loading", show: false, frozen: false, branch: false },
     offset: null, // Server time less this page's own running clock, both in seconds.
-    span: null, spanDay: null, next: null, log: [], readAt: 0, ids: new Map(), shifts: new Map(),
+    span: null, spanDay: null, next: null, log: [], readAt: 0, ids: new Map(), motion: createMotion(),
     placedAt: 0, toService: 0, timer: 0,
   };
   const liveNow = () => (live.offset === null ? null : performance.now() / 1000 + live.offset);
@@ -228,9 +233,8 @@ export async function renderSimulator(which) {
     return live.ids.get(name);
   };
   const emptySim = (t) => createSim(line, { time: t, warmup: false });
-  // The moment the trains are drawn at: now, or when their data went stale.
-  const shownAt = (now) => (live.verdict.frozen ? Math.min(now, live.data.asOf + STALE_S) : now);
-  const placed = (now) => live.data.trains.map((t) => ({ id: idOf(t.id), d: t.d, ...placeTrain(line, t, now) }));
+  // The trains as drawn (simulator-motion.mjs), in the shape the model starts from.
+  const placed = () => live.motion.trains().map(({ id, d, pos, at, leaves }) => ({ id, d, pos, at, leaves }));
 
   // Why a what-if cannot start now, or null when it can.
   function branchBlock() {
@@ -247,7 +251,7 @@ export async function renderSimulator(which) {
     if (branchBlock()) return false;
     const now = liveNow();
     const t = Math.round(now + live.toService);
-    state.sim = createSimFrom(line, { t, trains: placed(now), ready: live.data.ready, log: live.log });
+    state.sim = createSimFrom(line, { t, trains: placed(), ready: live.data.ready, log: live.log });
     Object.assign(state, { mode: "whatif", from: t, twin: null, incident: null, phase: "normal", debt: 0, worst: 0, begun: null, headway: null });
     clearTimeout(live.timer);
     applyMode();
@@ -266,7 +270,7 @@ export async function renderSimulator(which) {
     } else {
       Object.assign(state, { sim: emptySim(state.sim.t), twin: null, incident: null, phase: "normal", debt: 0 });
       live.verdict = { state: "loading", show: false, frozen: false, branch: false };
-      live.shifts.clear();
+      live.motion.clear();
       poll();
     }
     view?.useLine(line);
@@ -278,6 +282,8 @@ export async function renderSimulator(which) {
   function applyMode() {
     const { mode } = state;
     root.dataset.mode = mode;
+    view?.pickTrainsFirst(mode === "live");
+    if (mode !== "live") follow.hidden = true;
     root.dataset.line = LINE;
     tag.textContent = mode === "live" ? "Estimated positions" : mode === "whatif" ? `Simulation from ${clockText(state.from)}` : "Simulation, not live";
     for (const b of modePick.children) b.setAttribute("aria-pressed", String((b.dataset.mode === "live") === (mode === "live")));
@@ -351,23 +357,17 @@ export async function renderSimulator(which) {
     await Promise.allSettled(jobs);
   }
 
-  // New trains: each glides from where it is drawn to where it now should be.
+  // New estimates: each drawn train runs on towards its own (simulator-motion.mjs).
   function accept(read) {
     const now = liveNow();
-    const before = new Map(state.sim.trains.flatMap((trains, d) => trains.map((t) => [t.id, [d, t.pos]])));
     live.data = read;
     live.toService = serviceSeconds(now) - now;
     live.verdict = judge({ line, live: read, now, span: live.span });
-    if (!live.verdict.show) { state.sim = emptySim(now + live.toService); return; }
-    const trains = placed(shownAt(now));
-    state.sim = createSimFrom(line, { t: now + live.toService, trains, log: live.log });
+    if (!live.verdict.show) { live.motion.clear(); state.sim = emptySim(now + live.toService); return; }
+    live.motion.accept(line, read.trains, now, idOf);
+    live.motion.advance(line, now, { frozen: live.verdict.frozen });
+    state.sim = createSimFrom(line, { t: now + live.toService, trains: placed(), log: live.log });
     for (const waiting of state.sim.waiting) waiting.fill(0);
-    live.shifts.clear();
-    for (const t of trains) {
-      const [d, pos] = before.get(t.id) || [];
-      if (d === t.d && Math.abs(pos - t.pos) < 2500) live.shifts.set(t.id, pos - t.pos);
-    }
-    live.acceptedAt = now;
     live.placedAt = 0;
     moveLive();
   }
@@ -378,17 +378,19 @@ export async function renderSimulator(which) {
     const { sim } = state;
     sim.t = now + live.toService;
     if (!live.verdict.show || !live.data) return;
-    if (reduceMotion() && now - live.placedAt < STILL_S) return;
+    live.motion.advance(line, now, { frozen: live.verdict.frozen });
+    const still = reduceMotion();
+    if (still && now - live.placedAt < STILL_S) return;
     live.placedAt = now;
-    const left = reduceMotion() ? 0 : Math.max(0, 1 - (now - live.acceptedAt) / GLIDE_S);
+    sim.leaving = still ? [] : live.motion.leaving().map((t) => ({ ...t, was: t.pos, estimated: true }));
     const drawn = new Map(sim.trains.flat().map((t) => [t.id, t]));
-    for (const place of placed(shownAt(now))) {
+    for (const place of live.motion.trains()) {
       const train = drawn.get(place.id);
       if (!train) continue;
-      const pos = Math.min(line.length, Math.max(0, place.pos + (live.shifts.get(place.id) || 0) * left));
+      const { pos } = place;
       if (place.at !== null && place.at !== train.at) sim.last[place.d][place.at] = sim.t;
-      const next = place.at ?? Math.max(1, line.stops[place.d].findIndex((m) => m > place.pos));
-      Object.assign(train, { pos, was: pos, at: place.at, next, v: place.at === null ? 10 : 0 });
+      const next = place.at ?? Math.max(1, line.stops[place.d].findIndex((m) => m > pos));
+      Object.assign(train, { pos, was: pos, at: place.at, next, v: place.v, fade: still ? 1 : place.fade, estimated: true });
     }
     for (const trains of sim.trains) trains.sort((a, b) => b.pos - a.pos);
   }
@@ -409,11 +411,33 @@ export async function renderSimulator(which) {
     return `${plural(count, "train", "trains")} running now, placed by estimate from the TTC's predicted arrivals.`;
   }
 
+  // Close behind one train, with its next station and the time to it.
+  function followTrain(train) {
+    if (state.mode !== "live") { view?.follow(train); return; }
+    view?.follow(train, FOLLOW_FAR, 900);
+    live.told = null;
+    tellFollowed();
+  }
+  function tellFollowed() {
+    const target = state.mode === "live" && live.verdict.show ? view?.followed() : null;
+    const train = target && live.motion.get(target.id);
+    follow.hidden = !train;
+    if (!train) return;
+    const name = (i) => line.stations[i].name;
+    const { standing, station, next, seconds } = nextStop(line, train, liveNow());
+    const time = seconds === null || live.verdict.frozen ? null : `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+    const count = live.verdict.frozen ? "Waiting for newer data" : time === null ? "" : seconds < 1 ? "Due now" : time;
+    const place = standing ? (next === null || time === null ? `At ${name(station)}` : `At ${name(station)}. Next: ${name(next)}`) : `Next: ${name(station)}`;
+    const texts = [`Train towards ${towards[train.d]}`, place, count];
+    texts.forEach((text, i) => { if (followTexts[i].textContent !== text) followTexts[i].textContent = text; });
+    if (live.told !== place) { live.told = place; say(`${texts[0]}. ${place}.`); }
+  }
+
   function tellLive() {
     const now = liveNow();
     if (now !== null && live.data) {
       const verdict = judge({ line, live: live.data, now, span: live.span });
-      if (verdict.show !== live.verdict.show && !verdict.show) state.sim = emptySim(state.sim.t);
+      if (verdict.show !== live.verdict.show && !verdict.show) { live.motion.clear(); state.sim = emptySim(state.sim.t); }
       live.verdict = verdict;
     }
     const s = summary(line, state.sim);
@@ -525,8 +549,9 @@ export async function renderSimulator(which) {
   ride.addEventListener("click", () => {
     // The train behind the longest gap: the one with the most to show.
     const { longest } = summary(line, state.sim);
-    if (longest.train) view?.follow({ d: longest.d, id: longest.train });
+    if (longest.train) followTrain({ d: longest.d, id: longest.train });
   });
+  unfollow.addEventListener("click", () => { view?.unfollow(); tellFollowed(); ride.focus(); });
   chartPick.addEventListener("click", (event) => { const b = event.target.closest("button"); if (b) setChart(Number(b.dataset.direction)); });
 
   modePick.addEventListener("click", (event) => { const b = event.target.closest("button"); if (b) setMode(b.dataset.mode); });
@@ -675,6 +700,8 @@ export async function renderSimulator(which) {
       return;
     }
     requestAnimationFrame(frame);
+    // Back from a hidden page: read the trains now, not at the next turn.
+    if (state.mode === "live" && previous !== null && now - previous > 5000) poll();
     const dt = previous === null ? 0 : Math.min(0.1, (now - previous) / 1000);
     previous = now;
     if (state.mode === "live") moveLive();
@@ -691,7 +718,7 @@ export async function renderSimulator(which) {
         playText();
       }
     }
-    const next = Math.floor((now * (state.playing ? PLAY_FPS : PAUSED_FPS)) / 1000);
+    const next = Math.floor((now * ((state.mode === "live" ? !reduceMotion() : state.playing) ? PLAY_FPS : PAUSED_FPS)) / 1000);
     if (view && stage.dataset.offscreen !== "yes" && (next !== slot || view.cameraMoving())) {
       slot = next;
       view.draw(state.sim, { between: state.mode === "live" ? 1 : Math.min(1, state.debt / STEP), selected: state.station, now, dt: Math.min(0.1, (now - drawnAt) / 1000) });
@@ -700,6 +727,7 @@ export async function renderSimulator(which) {
     if (now - told > 200) {
       told = now;
       tell();
+      tellFollowed();
       drawChart();
     }
   }
@@ -726,9 +754,10 @@ export async function renderSimulator(which) {
       if (!three.webglAvailable()) throw new Error("no WebGL");
       view = three.createScene({
         canvas, labels, line, map, colour: meta.color, reduceMotion,
-        onPick: (hit) => { if (hit.train) view.follow(hit.train); else { choose(hit.station); view.flyToStation(hit.station); } },
+        onPick: (hit) => { if (hit.train) followTrain(hit.train); else { choose(hit.station); view.flyToStation(hit.station); } },
       });
       view.useLine(line);
+      view.pickTrainsFirst(state.mode === "live");
       layout();
       view.start();
       stage.classList.add("ready");
