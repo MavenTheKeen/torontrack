@@ -1,4 +1,4 @@
-// The Line 1 simulator's 3D view (#/simulator), drawn with three.js. It shows the state of
+// The simulator's 3D view (#/simulator), drawn with three.js. It shows the state of
 // a simulation (simulator-engine.mjs) and changes nothing in it.
 //
 // One unit is 100 m; x runs east, z south, y up. The track and stations are where they
@@ -88,7 +88,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
   scene.fog = new THREE.Fog(NIGHT.sky.clone(), 160, 620);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 900);
 
-  const meta = map.lines.find((l) => l.id === "1");
+  const meta = map.lines.find((l) => l.id === line.id);
   const lat0 = 43.72, lon0 = -79.455;
   const kx = (Math.cos((lat0 * Math.PI) / 180) * 111320) / UNIT_M, kz = 110574 / UNIT_M;
   const place = (lat, lon) => new THREE.Vector2((lon - lon0) * kx, (lat0 - lat) * kz);
@@ -167,7 +167,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
 
   // ---- The other lines, for bearings ----
   for (const other of map.lines) {
-    if (other.id === "1" || !(other.path || []).length) continue;
+    if (other.id === line.id || !(other.path || []).length) continue;
     const points = other.path.map(([lat, lon]) => { const p = place(lat, lon); return new THREE.Vector3(p.x, 0.06, p.y); });
     scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: other.color, transparent: true, opacity: 0.55 })));
   }
@@ -298,6 +298,61 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
   const chosen = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.05, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffc83d", side: THREE.DoubleSide }));
   scene.add(chosen);
 
+  // ---- A trip: its path over any line, the rider, and the trains of the other line ----
+  const routes = new Map();
+  function routeOf(id) {
+    if (routes.has(id)) return routes.get(id);
+    const { path, station_measures: at } = map.lines.find((l) => l.id === id);
+    const points = path.map(([lat, lon]) => place(lat, lon)), reach = [0];
+    for (let i = 1; i < points.length; i++) reach.push(reach[i - 1] + points[i].distanceTo(points[i - 1]) * UNIT_M);
+    const longer = Math.max(1, at[at.length - 1] / reach[reach.length - 1]);
+    const found = {
+      // Metres along the path of a place between stations, counted as in the list.
+      metres: (i) => { const k = Math.min(at.length - 2, Math.max(0, Math.floor(i))); return at[k] + (i - k) * (at[k + 1] - at[k]); },
+      point(m, side = 0) {
+        const want = Math.min(reach[reach.length - 1], Math.max(0, m / longer));
+        let i = 1;
+        while (i < points.length - 1 && reach[i] < want) i++;
+        const a = points[i - 1], b = points[i], span = reach[i] - reach[i - 1] || 1, share = (want - reach[i - 1]) / span;
+        const hx = ((b.x - a.x) * UNIT_M) / span, hz = ((b.y - a.y) * UNIT_M) / span;
+        return { x: a.x + (b.x - a.x) * share - hz * side, z: a.y + (b.y - a.y) * share + hx * side, hx, hz };
+      },
+    };
+    routes.set(id, found);
+    return found;
+  }
+  const trip = { group: new THREE.Group(), points: [] };
+  const pin = new THREE.Group();
+  pin.add(
+    new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 14).translate(0, 3.1, 0), new THREE.MeshBasicMaterial({ color: "#ffc83d" })),
+    new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.4, 20).rotateX(Math.PI).translate(0, 1.5, 0), new THREE.MeshBasicMaterial({ color: "#ffc83d" })));
+  pin.visible = false;
+  scene.add(trip.group, pin);
+  let tripNames = [];
+  const wipe = (group) => { for (const node of [...group.children]) { node.geometry.dispose(); node.material.dispose(); group.remove(node); } };
+  // `legs` are { line, from, to } with places in the station list; `names` { line, at, text }.
+  function showTrip(legs, stops) {
+    wipe(trip.group);
+    trip.points = [];
+    for (const n of tripNames) n.node.remove();
+    for (const x of legs) {
+      const route = routeOf(x.line), a = route.metres(x.from), b = route.metres(x.to);
+      const count = Math.max(2, Math.ceil(Math.abs(b - a) / 120));
+      const points = Array.from({ length: count + 1 }, (_, i) => { const p = route.point(a + ((b - a) * i) / count); return new THREE.Vector3(p.x, 0.32, p.z); });
+      trip.points.push(...points);
+      const tone = new THREE.Color(map.lines.find((l) => l.id === x.line).color).lerp(new THREE.Color("#ffffff"), 0.35);
+      trip.group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), count * 2, 0.17, 8), new THREE.MeshBasicMaterial({ color: tone, transparent: true, opacity: 0.85 })));
+    }
+    tripNames = stops.map((s) => {
+      const node = document.createElement("span");
+      node.className = "sim-label chosen";
+      node.textContent = s.text;
+      labels.append(node);
+      const p = routeOf(s.line).point(routeOf(s.line).metres(s.at));
+      return { node, key: s.text, at: new THREE.Vector3(p.x, 0.5, p.z), wide: s.text.length * 6.6 + 14 };
+    });
+  }
+
   // ---- Station names, as page text over the canvas ----
   const names = line.stations.map((s) => {
     const node = document.createElement("span");
@@ -306,7 +361,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     labels.append(node);
     return { node, wide: s.name.length * 6.6 + 14, shown: null };
   });
-  const always = ["union", "bloor-yonge", "finch", "vaughan-metropolitan-centre", "eglinton", "st-george", "sheppard-yonge", "wilson", "cedarvale", "finch-west"];
+  const always = ["union", "bloor-yonge", "finch", "vaughan-metropolitan-centre", "eglinton", "st-george", "sheppard-yonge", "wilson", "cedarvale", "finch-west", "kipling", "kennedy", "spadina", "pape", "jane", "victoria-park", "dundas-west"];
   const priority = line.stations.map((s, i) => [i, always.includes(s.key) ? always.indexOf(s.key) : 20 + i]).sort((a, b) => a[1] - b[1]).map(([i]) => i);
 
   // ---- Camera ----
@@ -330,7 +385,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
   const box = { w: 1, h: 1, left: 0, top: 0, bottom: 0 };
   // The whole line, fitted to the part of the canvas the panels leave open: try, measure
   // where the track lands on the screen, correct, and repeat.
-  function overview() {
+  function overview(shape = track.map((p) => [p.x, p.y])) {
     const toward = new THREE.Vector3(0.06, 0.7, 0.72).normalize();
     const target = new THREE.Vector3(0, 0, 0);
     let far = 220;
@@ -343,8 +398,8 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
       probe.lookAt(target);
       probe.updateMatrixWorld();
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (let s = 0; s < samples; s += 8) {
-        projected.set(track[s].x, 0, track[s].y).project(probe);
+      for (let s = 0; s < shape.length; s += shape.length > 400 ? 8 : 1) {
+        projected.set(shape[s][0], 0, shape[s][1]).project(probe);
         const x = ((projected.x + 1) / 2) * box.w, y = ((1 - projected.y) / 2) * box.h;
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
       }
@@ -469,6 +524,16 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
 
   function placeLabels(selected, alarmAt) {
     const taken = [];
+    for (const { node, at, wide } of tripNames) {
+      const s = toScreen(at.x, at.y, at.z);
+      const x = s.x, y = s.y + 16;
+      const shown = s.visible && x > box.left + wide / 2 && x < box.w - wide / 2 && y > box.top && y < box.h - box.bottom - 10;
+      if (shown) {
+        taken.push([x - wide / 2, y - 11, x + wide / 2, y + 11]);
+        node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      }
+      node.classList.toggle("shown", shown);
+    }
     const order = [alarmAt, selected, ...priority].filter((i, k, all) => i !== null && i !== undefined && all.indexOf(i) === k);
     for (const i of order) {
       const { node, wide } = names[i];
@@ -477,7 +542,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
       const x = s.x, y = s.y - 12;
       const inside = s.visible && x > box.left + wide / 2 && x < box.w - wide / 2 && y > box.top && y < box.h - box.bottom - 10;
       const rect = [x - wide / 2, y - 11, x + wide / 2, y + 11];
-      const free = inside && !taken.some((r) => rect[0] < r[2] && rect[2] > r[0] && rect[1] < r[3] && rect[3] > r[1]);
+      const free = inside && !tripNames.some((n) => n.key === line.stations[i].name) && !taken.some((r) => rect[0] < r[2] && rect[2] > r[0] && rect[1] < r[3] && rect[3] > r[1]);
       if (free) {
         taken.push(rect);
         node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
@@ -490,7 +555,7 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
 
   let frames = 0;
   // `between` is how far the clock is into the current step, for smooth motion.
-  function draw(sim, { between = 1, selected = null, now = performance.now(), dt = 0.016 } = {}) {
+  function draw(sim, { between = 1, selected = null, now = performance.now(), dt = 0.016, others = [], rider = null } = {}) {
     frames += 1;
     if (glide) {
       const share = Math.min(1, (now - glide.begun) / glide.ms);
@@ -506,6 +571,22 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     const long = Math.min(1.2, Math.max(0.62, far / 85));
     drawn.length = 0;
     let c = 0, h = 0;
+    const addCar = (p, stopped) => {
+      quaternion.setFromAxisAngle(UP, Math.atan2(p.hx, p.hz));
+      m4.compose(posV.set(p.x, 0.12, p.z), quaternion, scaleV.set(size, size, long));
+      carBody.setMatrixAt(c, m4);
+      carGlass.setMatrixAt(c, m4);
+      carRoof.setMatrixAt(c, m4);
+      carRoof.setColorAt(c, mixed.set(stopped ? "#ff2f74" : "#ffffff"));
+      c += 1;
+    };
+    const addHalo = (p, stopped) => {
+      const pulse = stopped ? 1.35 + 0.35 * Math.sin(now / 180) : 1;
+      m4.compose(posV.set(p.x, 0.11, p.z), quaternion.identity(), scaleV.setScalar(3.1 * long * pulse));
+      halo.setMatrixAt(h, m4);
+      halo.setColorAt(h, mixed.copy(stopped ? HELD : LIT).multiplyScalar(stopped ? 1 : 0.32));
+      h += 1;
+    };
     for (const d of [0, 1]) {
       for (const train of sim.trains[d]) {
         if (h >= MAX_TRAINS) break;
@@ -513,22 +594,27 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
         const stopped = train.held || (train.v < 0.5 && (train.at === null || train.at === undefined));
         for (let car = 0; car < CARS; car++) {
           const p = pointAt(d, Math.max(0, pos - car * CAR_LENGTH * UNIT_M * long + CAR_LENGTH * UNIT_M));
-          quaternion.setFromAxisAngle(UP, Math.atan2(p.hx, p.hz));
-          m4.compose(posV.set(p.x, 0.12, p.z), quaternion, scaleV.set(size, size, long));
-          carBody.setMatrixAt(c, m4);
-          carGlass.setMatrixAt(c, m4);
-          carRoof.setMatrixAt(c, m4);
-          carRoof.setColorAt(c, mixed.set(stopped ? "#ff2f74" : "#ffffff"));
-          c += 1;
+          addCar(p, stopped);
         }
         const p = pointAt(d, Math.max(0, pos - CAR_LENGTH * UNIT_M * long * 1.5));
+        addHalo(p, stopped);
         drawn.push({ d, id: train.id, x: p.x, z: p.z });
-        const pulse = stopped ? 1.35 + 0.35 * Math.sin(now / 180) : 1;
-        m4.compose(posV.set(p.x, 0.11, p.z), quaternion.identity(), scaleV.setScalar(3.1 * long * pulse));
-        halo.setMatrixAt(h, m4);
-        halo.setColorAt(h, mixed.copy(stopped ? HELD : LIT).multiplyScalar(stopped ? 1 : 0.32));
-        h += 1;
       }
+    }
+    // The other line's trains: { line, d, at } with `at` a place in its station list.
+    for (const x of others) {
+      if (h >= MAX_TRAINS) break;
+      const route = routeOf(x.line), way = x.d ? -1 : 1, head = route.metres(x.at);
+      for (let car = 0; car < CARS; car++) addCar(route.point(head - way * (car - 1) * CAR_LENGTH * UNIT_M * long, SIDE * way), false);
+      addHalo(route.point(head, SIDE * way), false);
+    }
+    // The rider: { line, at }. Followed like a train, under the direction "rider".
+    pin.visible = Boolean(rider);
+    if (rider) {
+      const p = routeOf(rider.line).point(routeOf(rider.line).metres(rider.at));
+      pin.position.set(p.x, 0.3, p.z);
+      pin.scale.setScalar(Math.min(1.7, Math.max(0.4, far / 85)));
+      drawn.push({ d: "rider", id: "rider", x: p.x, z: p.z });
     }
     carBody.count = carGlass.count = carRoof.count = c;
     halo.count = h;
@@ -614,6 +700,8 @@ export function createScene({ canvas, labels, line, map, colour, onPick, reduceM
     // Another day's usual times on the same track.
     useLine(next) { line = next; },
     showAll: (ms) => flyTo(overview(), ms),
+    showTrip,
+    seeTrip: (ms) => trip.points.length && flyTo(overview(trip.points.map((p) => [p.x, p.z])), ms),
     follow(train) {
       const at = drawn.find((t) => t.d === train.d && t.id === train.id);
       if (!at) return;

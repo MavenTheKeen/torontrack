@@ -1433,6 +1433,17 @@ def create_app(
             store=replays,
         )
 
+    @app.get("/api/subway/recent")
+    def subway_recent():
+        """The past hour's measured arrivals on Lines 1 and 2 (transit.web.replay.recent). The
+        browser works the simulator's forecast out from them."""
+        return cached(
+            "subway:recent",
+            lambda conn, now: replay.recent(
+                conn, queries.feed_version(conn), queries.service_date(now), now
+            ),
+        )
+
     @app.get("/api/catalog")
     def endpoint_catalog():
         """The public API, as on the Developers page (api_catalog)."""

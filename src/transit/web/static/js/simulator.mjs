@@ -1,4 +1,4 @@
-// The Line 1 simulator page (#/simulator): controls, the figures, the time-distance chart
+// The simulator page (#/simulator for Line 1, #/simulator/2 for Line 2): controls, the figures, the time-distance chart
 // and the clock that runs the model (simulator-engine.mjs) and the 3D view
 // (simulator-scene.mjs). Loaded by boot.js only when the page is opened; `el`, `api`,
 // `lines` and the other helpers are the site scripts' shared ones.
@@ -10,17 +10,17 @@ import {
   POLL_S, STALE_S, dayKind, judge, lastDayLike, placeTrain, readLive, replayLog, serviceDay, serviceSeconds, serviceSpan,
 } from "./simulator-live.mjs";
 
-const LINE = "1";
+const SIMULATED = ["1", "2"];
 const WINDOWS = [5, 8, 11, 14, 17, 20, 23]; // Three-hour replays that cover the service day.
 const SPEEDS = [10, 30, 60, 120];
 const FIRST = { time: 8 * 3600, station: "bloor-yonge", kind: "medical", direction: 0 };
 const CHART_S = 3000;
-const CHART_LABELS = ["finch", "eglinton", "bloor-yonge", "union", "st-george", "cedarvale", "wilson", "vaughan-metropolitan-centre"];
+const CHART_LABELS = ["finch", "eglinton", "bloor-yonge", "union", "st-george", "cedarvale", "wilson", "vaughan-metropolitan-centre", "kipling", "jane", "dundas-west", "pape", "victoria-park", "kennedy"];
 const HOLIDAYS = new Set(["01-01", "07-01", "12-25", "12-26"]);
 const GLIDE_S = 4; // A train moves to a newer estimate over this long.
 const HISTORY_S = 60; // How often Live reads the arrivals measured so far today.
 const STILL_S = 5; // With reduced motion, trains are placed again this often.
-const models = new Map(); // Calibrated lines by kind of day, kept while the site is open.
+const models = new Map(); // Calibrated lines by line and kind of day, kept while the site is open.
 
 // The last weekday before today in Toronto, holidays skipped: a normal full day.
 export function lastWeekday(now = new Date()) {
@@ -31,8 +31,9 @@ export function lastWeekday(now = new Date()) {
   return day.toISOString().slice(0, 10);
 }
 
-async function loadModel(kind = "weekday") {
-  if (models.has(kind)) return models.get(kind);
+async function loadModel(LINE, kind = "weekday") {
+  const saved = `${LINE} ${kind}`;
+  if (models.has(saved)) return models.get(saved);
   const map = await api("/api/map");
   // The server's date, not the device's: a wrong clock would ask for a day it does not have.
   const today = map.generated_at ? new Date(map.generated_at) : new Date();
@@ -45,14 +46,14 @@ async function loadModel(kind = "weekday") {
   const calibration = calibrate(replays.filter((r) => r.status === "fulfilled").map((r) => r.value), meta.station_measures);
   const byKey = new Map(map.stations.map((s) => [s.key, s]));
   const stations = meta.stations.map((key) => ({ key, name: byKey.get(key)?.name || key }));
-  const line = makeLine({ stations, measures: meta.station_measures, calibration });
+  const line = makeLine({ id: LINE, stations, measures: meta.station_measures, calibration });
   // The model's own trip time over a quiet midday, to set beside the measured one.
   const check = createSim(line, { time: 11 * 3600 });
   while (check.t < 13 * 3600) step(line, check);
   const trips = check.trips.map((t) => t.reduce((a, b) => a + b, 0) / t.length);
   const complete = replays.every((r) => r.status === "fulfilled");
   const result = { line, map, meta, day, trips, measured: calibration.measuredHours.length > 0 };
-  if (complete) models.set(kind, result); // A partial load is tried again on the next visit.
+  if (complete) models.set(saved, result); // A partial load is tried again on the next visit.
   return result;
 }
 
@@ -68,8 +69,15 @@ const gapText = (seconds) => {
 const about = (n) => numberFmt.format(n < 100 ? Math.round(n / 5) * 5 : n < 1000 ? Math.round(n / 10) * 10 : Math.round(n / 100) * 100);
 const hoursText = (minutes) => (minutes < 90 ? `${about(minutes)} min` : `${about(minutes / 60)} h`);
 
-export async function renderSimulator() {
-  const base = await loadModel();
+// The pages of the simulator, as links under its title.
+export const viewLinks = (now) => el("nav", { class: "sim-views", "aria-label": "Simulator pages" }, [["", "Line 1"], ["/2", "Line 2"], ["/trip", "My trip"]].map(([path, name]) =>
+  el("a", { href: `#/simulator${path}`, "aria-current": name === now ? "page" : null }, name)));
+
+export async function renderSimulator(which) {
+  if (which === "trip") return (await import("./simulator-trip.mjs")).renderTrip(viewLinks("My trip"));
+  const LINE = which || "1";
+  if (!SIMULATED.includes(LINE)) throw new Error("Not found");
+  const base = await loadModel(LINE);
   const { map, meta, day, trips, measured } = base;
   let { line } = base; // Live and its what-ifs use the usual times of a day like today.
   const towards = [0, 1].map((d) => meta.directions.find((x) => x.direction_id === d)?.towards || line.stations[d ? 0 : line.n - 1].name);
@@ -88,7 +96,7 @@ export async function renderSimulator() {
   rebuild(FIRST.time);
 
   // ---- The view and what floats on it ----
-  const canvas = el("canvas", { class: "sim-canvas", role: "img", "aria-label": "3D view of Line 1 with its trains and the crowds at each station. The figures, the chart and the station list on this page say the same in text." });
+  const canvas = el("canvas", { class: "sim-canvas", role: "img", "aria-label": `3D view of Line ${LINE} with its trains and the crowds at each station. The figures, the chart and the station list on this page say the same in text.` });
   const labels = el("div", { class: "sim-labels", "aria-hidden": "true" });
   const clock = el("span", { class: "sim-clock" });
   const play = el("button", { type: "button", class: "sim-round" });
@@ -96,6 +104,7 @@ export async function renderSimulator() {
   const wide = el("button", { type: "button", class: "sim-tool" }, "Whole line");
   const ride = el("button", { type: "button", class: "sim-tool" }, "Follow a train");
   const caption = el("p", { class: "sim-caption", "aria-hidden": "true" });
+  const outlook = el("p", { class: "sim-outlook", hidden: "" });
   const announce = el("p", { class: "sr-only", role: "status" });
   const figure = (label, note) => {
     const value = el("b", {});
@@ -121,6 +130,7 @@ export async function renderSimulator() {
   }));
   const kindNote = el("p", { class: "muted small" });
   const branchNote = el("p", { class: "small sim-branch", hidden: "" });
+  const change = el("a", { class: "small sim-change", hidden: "" });
   const stationPick = el("select", {}, line.stations.map((s, i) => el("option", { value: i, selected: i === state.station ? "" : null }, s.name)));
   const directionPick = el("select", {}, [0, 1].map((d) => el("option", { value: d, selected: d === state.direction ? "" : null }, `Towards ${towards[d]}`)));
   const time = el("input", { type: "range", min: DAY_START / 900, max: DAY_END / 900 - 2, step: 1, value: FIRST.time / 900 });
@@ -152,6 +162,7 @@ export async function renderSimulator() {
     el("div", { class: "sim-act" }, go, clear),
     branchNote, kinds, kindNote,
     el("div", { class: "sim-pair" }, field("Station", stationPick), field("Direction", directionPick)),
+    change,
     timeField, headwayField, usual);
   panel.addEventListener("submit", (event) => event.preventDefault());
 
@@ -161,9 +172,10 @@ export async function renderSimulator() {
   const stage = el("section", { class: "sim-stage", "aria-label": "Simulation" },
     canvas, labels,
     el("div", { class: "sim-top" },
-      el("div", { class: "sim-title" }, el("h1", {}, "Line 1 simulator"), modePick, tag),
+      el("div", { class: "sim-title" }, el("h1", {}, `Line ${LINE} simulator`), modePick, tag),
+      viewLinks(`Line ${LINE}`),
       el("div", { class: "sim-time" }, play, clock, speed, el("span", { class: "sim-tools" }, wide, ride))),
-    el("div", { class: "sim-foot" }, key, caption, el("div", { class: "sim-figures" }, Object.values(figures).map((f) => f.node))));
+    el("div", { class: "sim-foot" }, key, caption, outlook, el("div", { class: "sim-figures" }, Object.values(figures).map((f) => f.node))));
   const calibration = line.calibration;
   const trip = (seconds) => `${Math.round(seconds / 60)} min`;
   const dayText = new Intl.DateTimeFormat("en-CA", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
@@ -171,7 +183,7 @@ export async function renderSimulator() {
   const crowds = el("section", { class: "sim-below" },
     el("h2", {}, "Crowding by station"),
     el("p", { class: "muted small" }, "Simulated riders waiting on each platform, not a count of real people. ", el("span", { class: "sim-legend" }, CROWD_LEVELS.map((l, i) => el("span", { class: `level-${i}` }, l.upTo === Infinity ? `${l.name}: more` : `${l.name}: under ${l.upTo}`)))),
-    el("div", { class: "sim-crowd-head", "aria-hidden": "true" }, el("span", {}, "Station"), el("span", {}, `To ${towards[0].replace(" Metropolitan Centre", "")}`), el("span", {}, `To ${towards[1]}`)),
+    el("div", { class: "sim-crowd-head", "aria-hidden": "true" }, el("span", {}, "Station"), el("span", {}, `To ${towards[0].replace(" Metropolitan Centre", "")}`), el("span", {}, `To ${towards[1].replace(" Metropolitan Centre", "")}`)),
     el("ol", { class: "sim-crowds" }, rows.map((r) => r.node)));
 
   const root = el("div", { class: "sim-page" },
@@ -194,8 +206,9 @@ export async function renderSimulator() {
           el("p", {}, `Everything about riders: how many arrive, where they go, the crowds, and a train that is full at ${numberFmt.format(CAPACITY)}. So are the delays, how long trains stop, and how they turn back at the ends. They follow plain assumptions, not passenger counts.`),
           el("p", {}, "Trains are drawn larger than life. The buildings and shoreline are scenery."))),
       el("h3", {}, "Estimated, in Live"),
-      el("p", {}, "The TTC does not publish where Line 1 trains are. Live works each position out from the TTC's predicted arrivals and moves the train towards its next station until newer data comes. It shows no riders, because nobody publishes them. A what-if starts from those estimated positions, and everything after that moment is simulated. Replayed against three past delays picked by draw, the model's arrival times were 1.6 to 3.1 minutes off on average, and its longest gap 1.1 to 3.6 minutes off."),
-      el("p", { class: "muted small" }, el("a", { href: "#/reliability/replay/1" }, "See the measured trains in the day replay"), " · ", el("a", { href: "https://github.com/MavenTheKeen/torontrack/blob/main/docs/simulator.md" }, "How the simulator works"))));
+      el("p", {}, "The TTC does not publish where its subway trains are. Live works each position out from the TTC's predicted arrivals and moves the train towards its next station until newer data comes. It shows no riders, because nobody publishes them. A what-if starts from those estimated positions, and everything after that moment is simulated. The forecast shown when a train is held is separate from the simulation. On 18 days it had not seen, its arrival times were 2.1 minutes off on average on Line 1 and 2.6 on Line 2, and its longest gap 3.9 and 3.1.",
+        LINE === "1" ? " The what-if model was replayed against three past Line 1 delays picked by draw: 1.6 to 3.1 minutes off on arrival times." : " The what-if model has not been replayed against past Line 2 delays."),
+      el("p", { class: "muted small" }, el("a", { href: `#/reliability/replay/${LINE}` }, "See the measured trains in the day replay"), " · ", el("a", { href: "https://github.com/MavenTheKeen/torontrack/blob/main/docs/simulator.md" }, "How the simulator works"))));
 
   let view = null;
   let chartDirection = state.direction;
@@ -223,7 +236,7 @@ export async function renderSimulator() {
   function branchBlock() {
     const { state: s, branch } = live.verdict;
     if (s === "loading") return "Waiting for the live trains.";
-    if (s === "closed") return "Line 1 is closed for the night. The simulation still works.";
+    if (s === "closed") return `Line ${LINE} is closed for the night. The simulation still works.`;
     if (s === "part") return "Not available while part of the line is closed: the model cannot turn trains back partway. The simulation still works.";
     if (!branch) return "Not available until the live data is up to date again. The simulation still works.";
     if (state.sim.t > DAY_END - 1800) return "Too close to the end of service to simulate from here.";
@@ -265,6 +278,7 @@ export async function renderSimulator() {
   function applyMode() {
     const { mode } = state;
     root.dataset.mode = mode;
+    root.dataset.line = LINE;
     tag.textContent = mode === "live" ? "Estimated positions" : mode === "whatif" ? `Simulation from ${clockText(state.from)}` : "Simulation, not live";
     for (const b of modePick.children) b.setAttribute("aria-pressed", String((b.dataset.mode === "live") === (mode === "live")));
     for (const node of [timeField, headwayField, usual]) node.hidden = mode !== "sim";
@@ -273,6 +287,7 @@ export async function renderSimulator() {
     Object.values(figures).forEach((f, i) => { f.name.textContent = names[i]; f.node.classList.remove("bad"); });
     figures.waiting.small.textContent = mode === "live" ? "" : "simulated";
     stage.dataset.live = mode === "live" ? live.verdict.state : "";
+    if (mode !== "live") outlook.hidden = true;
     describe();
   }
 
@@ -290,12 +305,28 @@ export async function renderSimulator() {
         await context(liveNow());
         if (state.mode !== "live") return;
         accept(read);
+        await foresee(kindToday());
       } catch {
         /* The last data is kept; judge() says when it is too old. */
         if (live.verdict.state === "loading") live.verdict = { state: "missing", show: false, frozen: false, branch: false };
       }
     }
     if (state.mode === "live" && root.isConnected) live.timer = setTimeout(poll, POLL_S * 1000);
+  }
+
+  const kindToday = () => dayKind(serviceDay(liveNow()));
+  // While a train is held, the forecast of the longest gap that follows, in each direction.
+  async function foresee(kind) {
+    let text = "";
+    if (["ok", "part"].includes(live.verdict.state)) {
+      try {
+        const { held } = await import("./simulator-trip.mjs");
+        text = (await held(LINE, kind)).map((x) => `A train towards ${towards[x.direction]} has not moved on from ${x.station}. Forecast: a gap of up to about ${Math.round(x.gap / 60)} min down the line in the next hour.`).join(" ");
+      } catch { /* Live works without the forecast. */ }
+    }
+    if (state.mode !== "live") return;
+    outlook.hidden = !text;
+    if (text && text !== outlook.textContent) outlook.textContent = text;
   }
 
   // What the trains are judged against: the day's service hours, its usual times, and the
@@ -306,11 +337,11 @@ export async function renderSimulator() {
     const jobs = [];
     if (live.spanDay !== today) {
       const tomorrow = serviceDay(now + 86400);
-      const hours = (day) => api(`/api/last-trains?day=${day}`).then((data) => serviceSpan(data));
+      const hours = (day) => api(`/api/last-trains?day=${day}`).then((data) => serviceSpan(data, LINE));
       jobs.push(hours(today).then((span) => Object.assign(live, { span, spanDay: today })));
       jobs.push(hours(tomorrow).then((next) => { live.next = next; }));
     }
-    jobs.push(loadModel(kind).then((m) => { if (state.mode === "live" && line !== m.line) { line = m.line; view?.useLine(line); } }));
+    jobs.push(loadModel(LINE, kind).then((m) => { if (state.mode === "live" && line !== m.line) { line = m.line; view?.useLine(line); } }));
     if (now - live.readAt > HISTORY_S) {
       const start = Math.min(25, Math.max(4, Math.floor(serviceSeconds(now) / 3600) - 1));
       jobs.push(Promise.all([0, 1].map((d) => api(`/api/replay?line=${LINE}&day=${today}&direction=${d}&start=${start}`))).then((replays) => {
@@ -370,11 +401,11 @@ export async function renderSimulator() {
       const now = liveNow();
       const first = live.span && now < live.span.first.at ? live.span.first : live.next?.first;
       const from = first && line.stations.find((x) => x.key === first.key)?.name;
-      return `Line 1 is closed for the night.${first ? ` The first train leaves ${from || "the terminal"} at ${clockText(serviceSeconds(first.at))}` : ""}`;
+      return `Line ${LINE} is closed for the night.${first ? ` The first train leaves ${from || "the terminal"} at ${clockText(serviceSeconds(first.at))}` : ""}`;
     }
     if (s === "missing") return `Live train data is missing right now. Trying again every ${POLL_S} seconds.`;
     if (s === "stale") return `The live data is ${ageText(age)}. Trains are frozen where they were.`;
-    if (s === "part") return `The TTC reports a closure or reduced service on Line 1. ${live.data.status.summary || ""}`.trim();
+    if (s === "part") return `The TTC reports a closure or reduced service on Line ${LINE}. ${live.data.status.summary || ""}`.trim();
     return `${plural(count, "train", "trains")} running now, placed by estimate from the TTC's predicted arrivals.`;
   }
 
@@ -425,6 +456,10 @@ export async function renderSimulator() {
     clear.textContent = state.mode === "whatif" ? "Back to live" : "Start over";
     kindNote.textContent = type.text;
     directionPick.disabled = type.both;
+    const other = SIMULATED.find((id) => id !== LINE);
+    change.hidden = !map.lines.find((l) => l.id === other)?.stations?.includes(line.stations[state.station].key);
+    change.href = `#/simulator${other === "1" ? "" : `/${other}`}`;
+    change.textContent = `Riders change here for Line ${other}. See Line ${other}`;
     clear.hidden = state.phase === "normal" && state.mode !== "whatif";
     rows.forEach((r, i) => r.button.setAttribute("aria-pressed", String(i === state.station)));
   }

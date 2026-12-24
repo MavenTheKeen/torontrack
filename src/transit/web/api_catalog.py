@@ -28,6 +28,7 @@ ENDPOINTS: list[tuple[str, str, str, str]] = [
     ("Reliability", "/api/report", "/api/report", "The reliability report: lines, stations and routes ranked over the collection period."),
     ("Reliability", "/api/report-card", "/api/report-card", "Months with a report card."),
     ("Reliability", "/api/report-card/{month}", "/api/report-card/{last_month}", "A month's grades for each line."),
+    ("Transit", "/api/subway/recent", "/api/subway/recent", "The past hour's measured train arrivals on Lines 1 and 2, by direction"),
     ("Reliability", "/api/replay?line=&day=&direction=&start=", "/api/replay?line=1&day={today}&direction=0&start=7", "Every train's measured arrivals on a line, direction and three hours of a day in the last 90."),
     ("Reliability", "/api/unusual", "/api/unusual", "Service outside its learned normal now: subway gaps longer than 98% of those measured at this hour, and routes whose streets run well under their usual speed."),
     ("Reliability", "/api/forecast", "/api/forecast", "Torontrack's subway and bus arrival corrections: the live models, the models tried, and each day's accuracy against TTC's countdown."),

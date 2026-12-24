@@ -255,7 +255,7 @@ async function route({ refresh = false } = {}) {
     else if (kind === "findings") content = await renderFindings();
     else if (kind === "forecast") content = await renderForecast();
     // The simulator and its 3D library load only when it is opened.
-    else if (kind === "simulator") content = await (await import("/static/js/simulator.mjs")).renderSimulator();
+    else if (kind === "simulator") content = await (await import("/static/js/simulator.mjs")).renderSimulator(id);
     else content = await renderHome();
     clearTimeout(waiting);
     if (seq !== renderSeq) return; // A newer navigation or refresh finished first.

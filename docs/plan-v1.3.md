@@ -95,3 +95,14 @@ or has passed, and nothing that failed or is hidden. Not published or tagged.
   hidden days decide whether it is shown.
 - The comparison is with the planner's rules rebuilt for the subway (`web/ontime.py`), not
   with the planner itself, which cannot be asked about the past.
+
+## Outcomes
+
+| Part | Outcome |
+| --- | --- |
+| 1a. Delay forecast | Passed on Lines 1 and 2. Shown in Live |
+| 1b. Line 2 and transfers | Done. Riders on Line 2 are an assumption |
+| 1c. My trip | Wait and arrival range passed and are shown, with the trip followed in 3D. When to leave and another way failed and are hidden |
+| 1d. Against the planner's rules | On time 93.8% against 92.2%, with 10.25 minutes of extra waiting against 9.94; 96 of 114 warnings were false |
+
+Figures and limits: [forecaster](forecaster.md).
