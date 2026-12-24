@@ -953,7 +953,7 @@ async function renderDevelopers() {
     el("section", { class: "api-group" },
       el("h2", {}, "Data files"),
       el("p", { class: "small" }, "Every measured gap between trains, Bike Share availability and elevator outages, as daily Parquet and CSV files with column descriptions. ",
-        el("a", { href: "#/pipeline" }, "Downloads"), " · ", el("a", { href: "/data/index.json" }, "index.json"))),
+        el("a", { href: "#/data" }, "Downloads"), " · ", el("a", { href: "/data/index.json" }, "index.json"))),
     el("details", { class: "card" },
       el("summary", {}, "Used by this site only"),
       el("ul", { class: "small" }, data.site_only.map((o) => el("li", {}, el("code", {}, o.path), ` – ${o.reason}`)))),

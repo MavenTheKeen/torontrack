@@ -79,7 +79,7 @@ setInterval(() => {
 const PAGE_NAMES = { status: "Status", map: "Map", line: "Line pages", station: "Station pages", stop: "Stop pages", reliability: "Reliability", findings: "Findings", forecast: "Arrival forecasts", events: "Events", pipeline: "Pipeline status", data: "Data tracker", wrapped: "The year in data", explore: "Explore", simulator: "Line 1 simulator" };
 
 async function renderData() {
-  const data = await api("/api/data");
+  const [data, sets] = await Promise.all([api("/api/data"), api("/api/datasets").catch(() => ({ available: false }))]);
   const collectedPerDay = data.collected_per_day;
   const growth = data.growth;
   const dayLabel = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric" });
@@ -110,6 +110,7 @@ async function renderData() {
       }),
       el("p", { class: "muted small" }, "Toronto days. Today is still filling. A dip is a day the collector was down or the agency's feed was."),
     ] : null,
+    downloadSection(sets),
     data.page_views && data.page_views.pages.length ? [
       el("h2", {}, `Page views, last ${data.page_views.days} days`),
       el("p", { class: "muted small" }, "Counted by page name and day only: no cookies, no addresses, nothing about who visited. Refreshes are not counted."),
@@ -155,7 +156,7 @@ const EXPLORE = [
   ]],
   ["Reliability", [
     ["#/reliability", null, "Today", "How regularly trains came on each line, hour by hour, and elevator outages."],
-    ["#/reliability/report", null, "Long-term report", "Reliability since collection began, compared with TTC's own delay log."],
+    ["#/reliability/report", null, "Long term", "Reliability since collection began, compared with TTC's own delay log."],
     ["#/reliability/card", null, "Monthly report card", "A grade for each month of subway, bus and elevator service."],
     ["#/reliability/replay", null, "Day replay", "Every train on a line over three hours of any day in the last 90, with the long gaps marked."],
     ["#/simulator", null, "Line 1 simulator", "Stop a train on a 3D Line 1 and watch the gap, the bunching and the crowds spread down the line."],
@@ -164,8 +165,8 @@ const EXPLORE = [
     ["#/forecast", null, "Arrival forecasts", "Torontrack's own subway arrival times, and how they do against TTC's countdown each day."],
     ["#/findings", null, "Findings", "Sources compared: Bike Share and rain, snow and subway delays, potholes, beaches, ghost buses."],
     ["#/wrapped", null, "The year in data", "This year's highlights, from the most regular line to the busiest Bike Share dock."],
-    ["#/data", null, "Data tracker", "Every record the site holds, by source, counted live."],
-    ["#/pipeline", null, "Pipeline status", "Whether each feed and load is running, and the open data downloads."],
+    ["#/data", null, "Data tracker", "Every record the site holds, by source, counted live, and daily files to download."],
+    ["#/pipeline", null, "Pipeline status", "Whether each feed and load is running."],
     ["#/developers", null, "Developers", "A free JSON API with no key, daily data files, a closures calendar and status badges."],
   ]],
   ["Around you", [
