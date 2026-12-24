@@ -79,3 +79,19 @@ serve a saved file.
 
 README, features, screenshots, a short GIF and release notes for v1.3, covering what is live
 or has passed, and nothing that failed or is hidden. Not published or tagged.
+
+## Decisions made before the hidden days were opened
+
+- A station with no train for 45 minutes is treated as closed: it is left out of the longest
+  gap, for the model, the guesses and the measured trains alike, and no trip is offered there.
+  Part closures at weekends had made every method look worse than it was.
+- The longest gap is estimated by one rule shared by both lines, because each direction alone
+  had too few delays to learn from.
+- The time to leave allows for the 92nd percentile of past misses, learned from the length of
+  the trip, how often trains run and how far ahead it is asked for.
+- Another way is suggested only on trains already running, and only above the smallest
+  forecast gain that was faster three times as often as slower on the learning days. On 23
+  November to 5 December ten were suggested: three faster, four the same, three slower. The
+  hidden days decide whether it is shown.
+- The comparison is with the planner's rules rebuilt for the subway (`web/ontime.py`), not
+  with the planner itself, which cannot be asked about the past.
