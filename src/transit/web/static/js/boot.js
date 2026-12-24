@@ -213,8 +213,9 @@ async function route({ refresh = false } = {}) {
   if (kind === "report") [kind, id] = ["reliability", "report"]; // Old links.
   if (kind === "replay") [kind, id, part] = ["reliability", "replay", id];
   const seq = ++renderSeq;
+  if (kind === "map") loadMapScripts().catch(() => {}); // Alongside the data; awaited below.
   if (!refresh && kind !== "map") {
-    mapCleanup();
+    if (activeMap) mapCleanup();
     document.body.classList.toggle("sim-mode", kind === "simulator");
     document.body.classList.remove("map-mode"); // Also when leaving before the map loaded.
   }
@@ -239,7 +240,10 @@ async function route({ refresh = false } = {}) {
     if (kind === "line" && id) content = await renderLine(id);
     else if (kind === "station" && id) content = await renderStation(id);
     else if (kind === "reliability") content = id === "report" ? await renderReport() : id === "replay" ? await renderReplay(part) : id === "card" ? await renderReportCard(part) : await renderReliability();
-    else if (kind === "map") content = await renderMap(id);
+    else if (kind === "map") {
+      await loadMapScripts();
+      content = await renderMap(id);
+    }
     else if (kind === "stop" && id) content = await renderStop(decodeURIComponent(id));
     else if (kind === "pipeline") content = await renderPipeline();
     else if (kind === "data") content = await renderData();
