@@ -1629,6 +1629,7 @@ def create_app(
     counted_pages = {
         "status", "map", "line", "station", "stop", "reliability", "findings", "events",
         "pipeline", "data", "wrapped", "explore", "developers", "replay", "forecast",
+        "simulator",
     }  # fmt: skip
 
     @app.post("/api/view", status_code=204)

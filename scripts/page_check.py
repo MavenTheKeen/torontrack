@@ -31,6 +31,7 @@ PAGES = {
     "events": "#/events",
     "developers": "#/developers",
     "replay": "#/reliability/replay/2",
+    "simulator": "#/simulator",
     "map": "#/map",
 }
 PHONE = {"width": 390, "height": 844}
