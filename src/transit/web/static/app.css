@@ -1512,6 +1512,12 @@ body.sim-mode .updated { display: none; }
 .sim-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sim-title h1 { margin: 0; font-size: 1.7rem; line-height: 1.1; color: var(--night-ink); }
 .sim-tag { padding: 2px 8px; border-radius: var(--radius-sm); background: var(--sun); color: #141d3b; font-size: 0.78rem; font-weight: 600; }
+.sim-modes { display: inline-flex; pointer-events: auto; }
+.sim-modes .sim-tool:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.sim-modes .sim-tool:last-child { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
+.sim-modes [aria-pressed="true"], .sim-modes [aria-pressed="true"]:hover { background: var(--night-ink); color: #141d3b; border-color: var(--night-ink); }
+.sim-page[data-mode="live"] .sim-tag { background: #7fe3cd; }
+.sim-stage[data-live="stale"] .sim-canvas { opacity: 0.4; }
 .sim-time { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sim-clock { font-family: var(--display); font-weight: 700; font-size: 1.5rem; font-variant-numeric: tabular-nums; min-width: 6.2rem; }
 .sim-round, .sim-tool, .sim-time select {
