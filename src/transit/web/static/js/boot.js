@@ -145,7 +145,7 @@ function wrappedStrip() {
   return el("a", { class: "wrapped-strip", href: "#/wrapped" }, el("strong", {}, `Toronto transit in ${year}`), el("span", {}, "The year in data →"));
 }
 
-// Explore (#/explore): every part of the site past the four main tabs, in one place.
+// More (#/explore): every part of the site past the four main tabs, in one place.
 // Map entries open the map in their mode.
 const EXPLORE = [
   ["Maps", [
@@ -178,8 +178,8 @@ const EXPLORE = [
 
 function renderExplore() {
   return [
-    el("h1", {}, "Explore"),
-    el("p", { class: "muted" }, "Everything on Torontrack beyond the live status."),
+    el("h1", {}, "More"),
+    el("p", { class: "muted" }, "Every map, report and data page on Torontrack."),
     EXPLORE.map(([group, items]) => [
       el("h2", {}, group),
       el("ul", { class: "explore-list" }, items.map(([href, mapKind, title, text]) => {
@@ -220,6 +220,7 @@ async function route({ refresh = false } = {}) {
     document.body.classList.toggle("sim-mode", kind === "simulator");
     document.body.classList.remove("map-mode"); // Also when leaving before the map loaded.
   }
+  document.body.dataset.page = kind || "status";
   const waiting = refresh ? null : setTimeout(() => seq === renderSeq && kind !== "map" && main.replaceChildren(skeleton()), 160);
   if (kind === "map") document.body.classList.remove("sim-mode");
   if (!refresh && kind === "map" && !activeMap) {
@@ -280,15 +281,32 @@ async function route({ refresh = false } = {}) {
       // Keep the last good data on screen rather than replacing it with an error.
       updated.textContent = `Could not refresh at ${timeFmt.format(new Date())}. Showing earlier data; retrying shortly.`;
       updated.classList.add("warn");
+      showRefreshNotice(updated.textContent);
       return;
     }
-    const why = error.message === "Not found"
-      ? "That line or station does not exist."
+    const missing = error.message === "Not found";
+    const why = missing
+      ? "That line, station or stop does not exist. It may have been renamed in a new TTC schedule."
       : navigator.onLine === false
         ? "No connection, and this page was not saved on an earlier visit. Pages you have opened before still work offline."
-        : "Live data is unavailable right now. Retrying shortly.";
-    main.replaceChildren(el("h1", {}, "Unavailable"), el("p", {}, why));
+        : "The data service did not answer. This page tries again every 20 seconds.";
+    const again = el("button", { type: "button", class: "button" }, "Try again");
+    again.addEventListener("click", () => route());
+    updated.textContent = "";
+    main.replaceChildren(el("div", { class: "page-error" },
+      el("h1", {}, missing ? "Page not found" : "Live data is unavailable"),
+      el("p", {}, why),
+      el("div", { class: "page-error-actions" }, missing ? null : again, el("a", { class: "button secondary", href: "#/" }, "Service status"))));
   }
+}
+
+// A failed refresh keeps the last good page and says so where it is read first. The next
+// good refresh replaces the page and the notice with it.
+function showRefreshNotice(text) {
+  if (activeMap) return;
+  const notice = main.querySelector(".refresh-notice") || el("p", { class: "notice refresh-notice", role: "status" });
+  notice.textContent = text;
+  if (!notice.isConnected) main.prepend(notice);
 }
 
 // The source behind each page, as /api/pipeline reports it: [where, key, label]. The

@@ -968,8 +968,10 @@ async function renderDevelopers() {
 function markCurrentNav(kind, id) {
   for (const link of document.querySelectorAll("#line-nav a, nav.primary a, .tabs a")) {
     const href = link.getAttribute("href");
+    // Findings has its own place in the desktop bar; on a phone it is under More.
+    const more = href === "#/explore" && EXPLORE_KINDS.has(kind) && !(kind === "findings" && link.closest("nav.primary"));
     const current = kind
-      ? (kind === "line" && href === `#/line/${id}`) || href === `#/${kind}` || (href === "#/explore" && EXPLORE_KINDS.has(kind))
+      ? (kind === "line" && href === `#/line/${id}`) || href === `#/${kind}` || more
       : href === "#/";
     if (current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -978,7 +980,7 @@ function markCurrentNav(kind, id) {
 
 function skeleton() {
   return el("div", { class: "skeleton", "aria-hidden": "true" },
-    el("div", { class: "sk-title" }), el("div", { class: "sk-line" }), el("div"), el("div"), el("div"));
+    el("div", { class: "sk-title" }), el("div", { class: "sk-line" }), Array.from({ length: 5 }, () => el("div", { class: "sk-row" })));
 }
 
 // Swap in new content. Navigations cross-fade (View Transitions, where supported) and
