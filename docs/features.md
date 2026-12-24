@@ -69,7 +69,7 @@ ride ([trip guidance](navigation.md)). The site can be installed to a phone's ho
 
 | Trip guidance | Where Bike Share trips go |
 | --- | --- |
-| ![Guidance on Line 2: get off at St George, four stops left](screenshots/site-guidance.png) | ![A Bike Share dock's trips by hour and its top destinations, drawn as lines](screenshots/site-bike-trips.png) |
+| ![Guidance on foot to Dupont station, with the next turn and the arrival time](screenshots/site-guidance.png) | ![A Bike Share dock's trips by hour and its top destinations, drawn as lines](screenshots/site-bike-trips.png) |
 
 ## Service status
 

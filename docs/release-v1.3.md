@@ -49,6 +49,8 @@ had never seen, and My trip. Every page has been redesigned, and the site sends 
 
 ## Fixed
 - A response asked for while it was still being compressed could fail with an error.
+- The trip planner lost TTC trips when one agency's timetable could not be downloaded or had a
+  faulty stop. It now goes on with the last good file and mends the stop.
 - Events no longer widen the page on phones.
 - City camera images published as PNG are shown.
 
