@@ -52,7 +52,7 @@ def capture_pages(browser) -> None:
     page = browser.new_page(viewport=DESKTOP, color_scheme="light")
     page.add_init_script("localStorage.setItem('torontrack-map-kind','transit')")
     for name, route, wait in (
-        ("site-home", "#/", ".card"),
+        ("site-home", "#/", ".board-line"),
         ("site-reliability", "#/reliability", "main h1"),
         ("site-report", "#/reliability/report", "main h1"),
         ("site-findings", "#/findings", ".finding-chart"),
@@ -88,6 +88,62 @@ def capture_pages(browser) -> None:
         phone.wait_for_selector("main h1", timeout=40000)
         phone.wait_for_timeout(2500)
         phone.screenshot(path=OUT / f"{name}.png")
+    phone.close()
+
+
+def capture_map_panels(browser) -> None:
+    """The trip planner, guidance, station entrances and a Bike Share dock, on the map."""
+
+    def open_on_map(size: dict, **options):
+        page = browser.new_page(viewport=size, color_scheme="light", **options)
+        page.add_init_script("localStorage.setItem('torontrack-map-kind','transit')")
+        page.goto(f"{BASE}/#/map")
+        page.wait_for_selector(".map-kind-option", timeout=40000)
+        page.wait_for_timeout(5000)
+        return page
+
+    def dock(page, path: Path) -> None:
+        page.evaluate(
+            """() => {
+                const docks = activeMap.data.bike_share.docks;
+                const d = docks.find((x) => x.name.startsWith("York St / Queens"));
+                activeMap.map.jumpTo({ center: [d.lon, d.lat], zoom: 14 });
+                openSheet(activeMap, "dock", d.id); }"""
+        )
+        page.wait_for_timeout(4000)
+        page.evaluate(
+            """() => [...document.querySelectorAll(".map-sheet .sheet-label")]
+                .find((x) => x.textContent.startsWith("Trips in"))?.scrollIntoView()"""
+        )
+        page.wait_for_timeout(500)
+        page.screenshot(path=path)
+
+    page = open_on_map(DESKTOP)
+    dock(page, OUT / "site-bike-trips.png")
+    page.goto(f"{BASE}/#/map/spadina")
+    page.wait_for_timeout(5000)
+    page.screenshot(path=OUT / "site-entrances.png")
+    page.evaluate(
+        """() => {
+            activeMap.plan = newPlan();
+            setPlanEnd(activeMap, "from", { coord: [-79.4094, 43.678], name: "Casa Loma" });
+            setPlanEnd(activeMap, "to", { coord: [-79.384, 43.6525], name: "100 Queen St W" });
+        }"""
+    )
+    page.wait_for_selector(".map-sheet .plan-trip", timeout=40000)
+    page.evaluate(  # The first way with a ride, not the walk.
+        """() => { const ways = activeMap.plan.result.itineraries;
+            const i = ways.findIndex((t) => t.legs.some((l) => l.mode !== "WALK"));
+            document.querySelectorAll(".map-sheet .plan-trip")[Math.max(0, i)].click(); }"""
+    )
+    page.wait_for_timeout(3000)
+    page.screenshot(path=OUT / "site-planner.png")
+    page.evaluate("startGuidance(activeMap, 'simulated')")
+    page.wait_for_timeout(9000)
+    page.screenshot(path=OUT / "site-guidance.png")
+    page.close()
+    phone = open_on_map(PHONE, device_scale_factor=2)
+    dock(phone, OUT / "phone-dock.png")
     phone.close()
 
 
@@ -134,6 +190,10 @@ def capture_demo(browser) -> None:
     page.wait_for_selector(".finding-chart", timeout=40000)
     record(2.5)
     page.close()
+    save_gif(frames, "demo.gif")
+
+
+def save_gif(frames: list, name: str) -> None:
     # One palette for every frame, from a sample across the whole recording.
     sample = frames[:: max(1, len(frames) // 12)]
     sheet = Image.new("RGB", (GIF_SIZE[0], GIF_SIZE[1] * len(sample)))
@@ -141,16 +201,67 @@ def capture_demo(browser) -> None:
         sheet.paste(frame, (0, GIF_SIZE[1] * i))
     palette = sheet.quantize(colors=160, method=Image.Quantize.MEDIANCUT)
     gif = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
-    gif[0].save(OUT / "demo.gif", save_all=True, append_images=gif[1:],
+    gif[0].save(OUT / name, save_all=True, append_images=gif[1:],
                 duration=GIF_FRAME_MS, loop=0, optimize=True)  # fmt: skip
+
+
+def capture_simulator(browser, prepare=lambda page: None) -> None:
+    """The simulator on both lines, My trip, and a short GIF. `prepare` may answer
+    /api/subway/recent with a past day's arrivals when service is thin."""
+    ready = ".sim-stage.ready .sim-label.shown"
+
+    def open_page(route: str, size: dict, **options):
+        page = browser.new_page(viewport=size, color_scheme="light", **options)
+        prepare(page)
+        page.goto(f"{BASE}/#/simulator{route}")
+        page.wait_for_selector(".sim-stage.ready", timeout=60000)
+        return page
+
+    def choose_trip(page) -> None:
+        page.wait_for_selector(".trip-steps li", timeout=40000)
+        page.select_option(".trip-panel select >> nth=0", "eglinton")
+        page.select_option(".trip-panel select >> nth=1", "jane")
+        page.wait_for_timeout(3000)
+
+    frames = []
+
+    def record(page, count: int) -> None:
+        for _ in range(count):
+            shot = Image.open(io.BytesIO(page.screenshot()))
+            frames.append(shot.convert("RGB").resize(GIF_SIZE, Image.LANCZOS))
+
+    for route, name in (("", "simulator"), ("/2", "simulator-line-2")):
+        page = open_page(route, DESKTOP)
+        page.wait_for_selector(ready, timeout=60000)
+        page.click(".sim-go")
+        page.wait_for_selector('.sim-stage[data-phase="active"]', timeout=60000)
+        if not route:
+            record(page, 26)
+        page.wait_for_timeout(9000)
+        page.screenshot(path=OUT / f"{name}.png")
+        page.close()
+    page = open_page("/trip", DESKTOP)
+    choose_trip(page)
+    page.screenshot(path=OUT / "simulator-trip.png")
+    record(page, 4)
+    page.get_by_role("button", name="Play it through").click()
+    record(page, 26)
+    page.close()
+    phone = open_page("/trip", PHONE, device_scale_factor=2)
+    choose_trip(phone)
+    phone.screenshot(path=OUT / "phone-trip.png")
+    phone.close()
+    save_gif(frames, "simulator.gif")
 
 
 def main() -> None:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         capture_pages(browser)
+        capture_map_panels(browser)
         capture_social(browser)
         capture_demo(browser)
+        capture_simulator(browser)
         browser.close()
 
 

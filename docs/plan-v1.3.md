@@ -113,3 +113,10 @@ Figures and limits: [forecaster](forecaster.md).
 | 2b to 2d. Every route, network view, changes to service | Not started, because they depend on 2a |
 
 What would unblock it: [streetcar lab](streetcar-lab.md).
+
+| Part | Outcome |
+| --- | --- |
+| 3. Release page | README, features, screenshots, GIF and draft release notes updated. Not tagged or published |
+
+The planner and guidance screenshots were not retaken. On 24 December 2026 the live planner
+returned only walking for trips within Toronto, while GO Transit and MiWay trips worked.

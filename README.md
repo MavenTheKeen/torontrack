@@ -17,6 +17,11 @@ weather, built entirely on open data and tracked continuously since October 2026
 
 ![The transit, food, city and weather maps in turn, then the Findings page](docs/screenshots/demo.gif)
 
+**New in 1.3:** a 3D subway simulator with a live mode, a tested delay forecast, My trip, and
+a redesign of every page ([release notes](docs/release-v1.3.md)).
+
+![A train held on Line 1 in the simulator, then a trip from Eglinton to Jane played through](docs/screenshots/simulator.gif)
+
 ## Features
 
 | Transit | Food |
@@ -25,7 +30,7 @@ weather, built entirely on open data and tracked continuously since October 2026
 | **City** | **Weather** |
 | ![City map with rinks, pools, beaches and today's events](docs/screenshots/map-city.png) | ![Weather map with precipitation and air quality](docs/screenshots/map-weather.png) |
 | **Line problems on the map** | **Day replay** |
-| ![Line 1 on its track at Union, with a closure drawn in red](docs/screenshots/site-map-downtown.png) | ![Every Line 1 train over three hours as a time-distance chart](docs/screenshots/site-replay.png) |
+| ![Line 1 on its track at Union, with buses and streetcars, those running bunched ringed](docs/screenshots/site-map-downtown.png) | ![Every Line 1 train over three hours as a time-distance chart](docs/screenshots/site-replay.png) |
 
 ### Transit
 - A live map of TTC subway trains, buses and streetcars, GO Transit trains, and Brampton
@@ -47,9 +52,15 @@ weather, built entirely on open data and tracked continuously since October 2026
 - A day replay on the Reliability page and each subway line's page: every train on a line
   over three hours of any of the last 90 days, drawn as a time-distance chart with long
   gaps marked.
-- A 3D simulator of Line 1: hold a train and watch the gap, the bunching and the crowds
-  spread down the line. Headways and run times are calibrated on measured trains; riders
-  and crowding are simulated ([simulator](docs/simulator.md)).
+- A 3D simulator of Lines 1 and 2: hold a train and watch the gap, the bunching and the
+  crowds spread down the line. Headways and run times are calibrated on measured trains;
+  riders and crowding are simulated. A live mode shows where the trains are now, by
+  estimate, and tries a delay on them ([simulator](docs/simulator.md)).
+- A forecast of the longest gap while a Line 1 or 2 train is held up. On 18 days kept hidden
+  until the end, it was closer than assuming that nothing happens or that every train is
+  late ([forecaster](docs/forecaster.md)).
+- My trip: the likely wait and arrival range between any two stations on Lines 1 and 2, with
+  the ride followed in 3D. Saved trips stay on the device.
 - A Status page with current service problems, a short weather brief (what to wear, rain
   or snow, strong wind, warnings), saved stations, stops and lines, and a calendar feed of
   planned subway closures to subscribe to.
