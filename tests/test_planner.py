@@ -96,6 +96,29 @@ def test_one_agency_s_missing_file_does_not_hold_back_the_others(tmp_path):
     assert (tmp_path / "manifest.json").read_text() == text
 
 
+def test_a_point_with_half_a_position_does_not_stop_the_build(tmp_path):
+    """December 2026: one shop inside a station had a latitude and no longitude in the TTC's
+    file, and OpenTripPlanner refused the whole timetable."""
+    header = "stop_id,stop_name,stop_lat,stop_lon,location_type\r\n"
+    good = '1,"King St, at Bay",43.65,-79.38,0\r\n2,Stair,,,3\r\n'
+    bodies = source_bodies()
+    bodies[planner.STATIC_GTFS_URL] = archive(
+        {"routes.txt": "r", "stops.txt": header + good + "3,Shop,-2E-06,,3\r\n4,Stop,43.6,,0\r\n"}
+    )
+    planner.prepare(tmp_path, Client(bodies))
+    with zipfile.ZipFile(tmp_path / "ttc-gtfs.zip") as z:
+        stops = z.read("stops.txt").decode().splitlines()
+        assert z.read("routes.txt") == b"r"
+    # Only a point that may go without a position loses its stray half.
+    assert stops == (header + good + "3,Shop,,,3\r\n4,Stop,43.6,,0\r\n").splitlines()
+    assert planner.prepare(tmp_path, Client(bodies))["changed"] is False
+
+    # A file with nothing to mend is kept byte for byte.
+    bodies[planner.STATIC_GTFS_URL] = archive({"routes.txt": "r", "stops.txt": header + good})
+    planner.prepare(tmp_path, Client(bodies))
+    assert (tmp_path / "ttc-gtfs.zip").read_bytes() == bodies[planner.STATIC_GTFS_URL]
+
+
 def test_a_file_that_was_never_downloaded_is_still_an_error(tmp_path):
     bodies = source_bodies()
     bodies[planner.OSM_URL] = planner.FetchError("timed out")
