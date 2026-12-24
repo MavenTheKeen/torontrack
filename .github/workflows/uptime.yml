@@ -61,3 +61,25 @@ jobs:
           for n in $(gh issue list --label uptime --state open --json number -q '.[].number'); do
             gh issue close "$n" --comment "Back up: $SITE/health answered at $(date -u +%H:%MZ)."
           done
+
+      - name: Check that the trip planner has TTC service
+        if: steps.health.outputs.up == 'true'
+        run: |
+          # Union to Finch at noon today. Walking alone means the planner's TTC timetable has
+          # run out (docs/planner.md). No answer is not reported: it is offline while it rebuilds.
+          noon=$(TZ=America/Toronto date +%Y-%m-%dT12:00:00%:z)
+          code=$(curl -sS --max-time 40 -o plan.json -w '%{http_code}' -G "$SITE/api/plan" \
+            -d from=43.6453,-79.3806 -d to=43.7806,-79.4149 -d modes=subway,tram,bus \
+            --data-urlencode "at=$noon") || code=000
+          open=$(gh issue list --label planner --state open --json number -q '.[0].number')
+          if [ "$code" != 200 ]; then
+            echo "planner not answering: HTTP $code"
+          elif grep -Eq '"mode": ?"(subway|tram|bus)"' plan.json; then
+            echo "planner has TTC service"
+            [ -z "$open" ] || gh issue close "$open" --comment "The planner offers TTC trips again."
+          else
+            gh label create planner --color FBCA04 --description "Trip planner has no TTC service" 2>/dev/null || true
+            [ -n "$open" ] || gh issue create --label planner --title "Trip planner offers no TTC trips" \
+              --body "Union to Finch at $noon returned no TTC ride. Check planner-data's output for failed downloads (docs/planner.md)."
+            exit 1
+          fi
