@@ -196,25 +196,18 @@ function weatherRow(today, air) {
   const quality = air && air.stations.length ? `Air quality ${Math.round(air.stations[0].aqhi)}` : null;
   return disclosure("home-weather", [
     today ? wxIcon(conditionIcon(today.condition), "wx wx-row") : null,
-    el("span", { class: "row-label" }, today && today.temperature != null ? `${Math.round(today.temperature)}°, ${(today.condition || "Toronto").toLowerCase()}` : quality),
+    el("span", { class: "fold-label" }, today && today.temperature != null ? `${Math.round(today.temperature)}°, ${(today.condition || "Toronto").toLowerCase()}` : quality),
   ], tip || (today ? quality : null), card);
-}
-
-// A row that opens. With nothing inside it is a plain row that says so.
-function disclosure(key, label, value, ...content) {
-  const head = [el("span", { class: "row-head" }, label), value ? el("span", { class: "row-value" }, value) : null];
-  if (!content.flat(Infinity).filter(Boolean).length) return el("div", { class: "home-row empty-row" }, head);
-  return el("details", { class: "home-row", "data-key": key }, el("summary", {}, head), el("div", { class: "row-body" }, content));
 }
 
 function closuresRow(upcoming) {
   const calendar = el("p", { class: "small" }, el("a", { href: `webcal://${location.host}/calendar/closures.ics` }, "Add closures to your calendar"));
-  return disclosure("home-closures", el("span", { class: "row-label" }, "Planned closures"), upcoming.length ? String(upcoming.length) : "None announced",
+  return disclosure("home-closures", el("span", { class: "fold-label" }, "Planned closures"), upcoming.length ? String(upcoming.length) : "None announced",
     upcoming.map(alertCard), calendar);
 }
 
 function elevatorsRow(accessibility) {
-  return disclosure("home-accessibility", el("span", { class: "row-label" }, "Elevators and escalators"), accessibility.length ? `${accessibility.length} out of service` : "All working",
+  return disclosure("home-accessibility", el("span", { class: "fold-label" }, "Elevators and escalators"), accessibility.length ? `${accessibility.length} out of service` : "All working",
     accessibility.length ? el("ul", { class: "plain" }, accessibility.map((a) => el("li", {}, a.header))) : null);
 }
 
@@ -267,7 +260,7 @@ async function renderHome() {
       networkDiagram(states)),
     el("div", { class: "home-more" },
       el("div", {}, otherAlerts(alertData.active, lineData.lines), saved, slowRoutes(unusual)),
-      el("div", { class: "home-rows" }, weatherRow(weatherData && weatherData.today, airData && airData.air), closuresRow(alertData.upcoming), elevatorsRow(alertData.accessibility))),
+      el("div", { class: "folds" }, weatherRow(weatherData && weatherData.today, airData && airData.air), closuresRow(alertData.upcoming), elevatorsRow(alertData.accessibility))),
     proofBand(totals, figures),
   ];
 }

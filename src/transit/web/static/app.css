@@ -424,20 +424,32 @@ button.button { cursor: pointer; font-family: inherit; }
 .speed-track { height: 8px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .speed-fill { display: block; height: 100%; background: var(--orange); }
 
-/* One line each for what a rider checks now and then; most open for the detail. */
-.home-rows { margin-top: 32px; border-top: 1px solid var(--border); }
-@media (min-width: 900px) { .home-rows { margin-top: 48px; } }
-.home-row { border-bottom: 1px solid var(--border); }
-.home-row > summary, .empty-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; font-weight: 400; list-style: none; }
-.home-row > summary::-webkit-details-marker { display: none; }
-.home-row > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.home-row[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
-.row-head { flex: none; max-width: 62%; display: flex; align-items: center; gap: 10px; font-weight: 600; }
-.row-value { flex: 1; min-width: 0; text-align: right; color: var(--muted); font-size: 0.95rem; line-height: 1.3; }
-.row-body { padding: 0 0 18px; }
-.row-body .outside { margin-top: 0; }
-.row-body .outside h2 { margin-top: 8px; font-size: 1.35rem; }
+/* Folds: a row that gives the short answer and opens for the detail. */
+.folds { margin: 32px 0 0; border-top: 1px solid var(--border); }
+@media (min-width: 900px) { .home-more .folds { margin-top: 48px; } }
+.fold { border-bottom: 1px solid var(--border); }
+.fold > summary, .empty-fold { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; font-weight: 400; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.fold[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+.fold-head { flex: none; max-width: 62%; display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.fold-value { flex: 1; min-width: 0; text-align: right; color: var(--muted); font-size: 0.95rem; line-height: 1.3; }
+.fold-body { padding: 0 0 18px; }
+.fold-body .outside { margin-top: 0; }
+.fold-body .outside h2 { margin-top: 8px; font-size: 1.35rem; }
 .wx-row { width: 32px; height: 32px; flex: none; }
+
+.fold-body > .card:first-child, .fold-body > ul:first-child > li:first-child { border-top: 0; }
+.fold-body > .card:first-child { padding-top: 0; }
+
+/* A line's state in full, on its own page: tinted like its row on the Status page. */
+.state-band { margin: 14px 0 0; padding: 14px 16px; border-radius: var(--radius-panel); background: var(--surface-2); }
+.state-band.confirmed { background: var(--bad-bg); }
+.state-band.possible { background: var(--warn-bg); }
+.state-band.normal { background: var(--ok-bg); }
+.state-band .pill { font-size: 1.15rem; }
+.state-band p { margin: 4px 0 0; }
+.state-band a { font-weight: 600; }
 
 /* What the site has measured: night in both themes. */
 .proof { margin: 44px 0 0; padding: 24px 20px; border-radius: var(--radius-panel); background: var(--night); color: var(--night-ink); }
@@ -985,7 +997,7 @@ main > .eyebrow:first-child { margin-top: 26px; }
 }
 @keyframes shimmer { to { transform: translateX(100%); } }
 /* Long pages skip drawing what is far off screen. */
-.finding, .grid > .card { content-visibility: auto; contain-intrinsic-size: auto 420px; }
+.finding { content-visibility: auto; contain-intrinsic-size: auto 420px; }
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
@@ -1039,6 +1051,7 @@ details.month[open] > summary { color: var(--text); }
 /* Saved stations, stops and lines: a Save toggle beside a title, rows on the Status page. */
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .title-row h1 { margin-right: auto; }
+@media (max-width: 719px) { .title-row { justify-content: flex-start; } .title-row h1 { flex-basis: 100%; margin: 24px 0 2px; } }
 .save-button {
   font: inherit; font-weight: 600; font-size: 0.92rem; min-height: 36px; padding: 6px 14px; cursor: pointer;
   border-radius: var(--radius); border: 1px solid var(--accent); background: none; color: var(--accent);
@@ -1340,9 +1353,12 @@ pre.code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(
   .wx-breeze[data-k="1"] { animation-delay: -0.8s; }
 }
 
-/* Line page: status band, headline tiles, today strip, more links. */
-.card.line-status { border-top: 0; border-left: 6px solid var(--line-colour, var(--track)); padding: 10px 0 10px 14px; margin-top: 12px; }
-.glance { list-style: none; padding: 0; margin: 20px 0 8px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+/* Line page: its state, headline figures and today beside the diagram. */
+.line-page { display: grid; gap: 0 64px; }
+@media (min-width: 900px) { .line-page { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; } .line-page > :last-child > h2:first-child { margin-top: 14px; } }
+.line-page > * { min-width: 0; }
+.glance { list-style: none; padding: 0; margin: 16px 0 8px; display: flex; flex-wrap: wrap; gap: 10px; }
+.glance-tile { flex: 1 1 140px; }
 .glance-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
 .glance-value { font-family: var(--display); font-size: 2rem; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .glance-label { font-size: 0.9rem; font-weight: 600; }
