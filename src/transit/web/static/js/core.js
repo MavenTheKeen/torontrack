@@ -138,6 +138,13 @@ function statusDetails(status) {
   ];
 }
 
+// A row that opens. With nothing inside it is a plain row that says so.
+function disclosure(key, label, value, ...content) {
+  const head = [el("span", { class: "fold-head" }, label), value ? el("span", { class: "fold-value" }, value) : null];
+  if (!content.flat(Infinity).filter(Boolean).length) return el("div", { class: "fold empty-fold" }, head);
+  return el("details", { class: "fold", "data-key": key }, el("summary", {}, head), el("div", { class: "fold-body" }, content));
+}
+
 // Match "bloor yonge" to "Bloor-Yonge" and "queens park" to "Queen's Park".
 function searchKey(text) {
   return text.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();

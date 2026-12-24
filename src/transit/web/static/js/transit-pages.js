@@ -66,10 +66,10 @@ function directionSummary(data, dir) {
     "section",
     { class: "card" },
     el("h2", {}, `Towards ${dir.towards}`),
-    el("p", { class: "muted" }, `${trains.length} trains ${data.line.timetable ? "scheduled now" : "in the feed"}`, headway ? ` · scheduled about every ${minutesText(headway)}` : ""),
-    longGaps.length
-      ? el("p", {}, statusPill("detected", `${longGaps.length} unusually long gap${longGaps.length > 1 ? "s" : ""}`), ` Longest ${Math.round(Math.max(...longGaps.map((g) => g.seconds)) / 60)} min between trains.`)
-      : el("p", { class: "muted" }, "No unusually long gaps between trains."),
+    el("p", { class: "muted" }, `${plural(trains.length, "train", "trains")} ${data.line.timetable ? "scheduled now" : "running"}`, headway ? `, scheduled every ${minutesText(headway)}` : ""),
+    data.line.timetable ? null : longGaps.length
+      ? el("p", {}, el("strong", { class: "warn" }, `Longest gap now: ${wholeMinutes(Math.max(...longGaps.map((g) => g.seconds)))} min`), longGaps.length > 1 ? `, one of ${longGaps.length} well above the schedule.` : ", well above the schedule.")
+      : el("p", { class: "muted" }, "No gap well above the schedule."),
     el(
       "details",
       { "data-key": `trains-${dir.direction_id}` },
@@ -93,7 +93,7 @@ function lineGlance(data, rel) {
     el("span", { class: "glance-value" }, value), el("span", { class: "glance-label" }, label), note ? el("span", { class: "glance-note" }, note) : null);
   return el("ul", { class: "glance", "aria-label": "This line at a glance" },
     tile(String(data.trains.length), live ? "trains running now" : "trains scheduled now"),
-    headways.length ? tile(minutesText(Math.round(headways.reduce((a, b) => a + b, 0) / headways.length)), "between trains, by the schedule") : null,
+    headways.length ? tile(minutesText(Math.round(headways.reduce((a, b) => a + b, 0) / headways.length)), "between trains, scheduled") : null,
     live && longestNow ? tile(`${Math.round(longestNow / 60)} min`, "longest gap right now", null, data.gaps.some((g) => g.long) ? "warn" : null) : null,
     regular != null ? tile(`${regular}%`, "of gaps regular today", null, regular >= 90 ? "ok" : regular >= 75 ? "warn" : "bad") : null,
     worst ? tile(`${Math.round(worst.gap_seconds / 60)} min`, "longest gap today", `at ${worst.station_name}, towards ${worst.towards}`) : null);
@@ -106,21 +106,42 @@ function lineToday(data, rel) {
     el("h2", { class: "with-link" }, "Today, hour by hour", el("a", { class: "small", href: "#/reliability" }, "Reliability")),
     el("div", { class: "heat-strip" }, hourCells(hours)),
     el("div", { class: "heat-axis", "aria-hidden": "true" }, ["5 a.m.", "9 a.m.", "1 p.m.", "5 p.m.", "9 p.m.", "1 a.m."].map((x) => el("span", {}, x))),
-    el("p", { class: "muted small" }, "Green when trains came as scheduled; amber and red when gaps ran long."));
+    el("p", { class: "muted small" }, "Green and blue: trains came close to schedule. Yellow, orange and red: more of the gaps ran long."));
+}
+
+// The line's state in words. Normal service with a long gap is explained rather than left
+// to look like a contradiction: the TTC reports trouble, a gap alone is not trouble yet.
+function lineStateBand(data, unusual) {
+  const [state] = lineStates([{ id: data.line.id, status: data.status, stations: data.stations.map((s) => s.key), disruptions: [] }], unusual);
+  const long = data.gaps.filter((g) => g.long).sort((a, b) => b.seconds - a.seconds)[0];
+  const towards = long && (data.line.directions.find((d) => d.direction_id === long.direction_id) || {}).towards;
+  const text = state.text || (state.kind !== "normal" ? "The TTC's status for this line is not up to date."
+    : data.line.timetable ? "No TTC alerts for this line."
+      : long ? `No TTC alerts. There is one ${wholeMinutes(long.seconds)} min gap${towards ? ` towards ${towards}` : ""}, longer than scheduled${unusual ? " but not rare for this hour" : ""}.`
+        : "No TTC alerts, and trains are evenly spaced.");
+  return el("section", { class: `state-band ${state.kind}`, "aria-label": "Status now" },
+    statusPill(STATE_PILL[state.kind], state.kind === "normal" ? "Normal service" : state.label),
+    el("p", {}, text),
+    state.source ? el("p", { class: "board-source" }, state.source) : null);
 }
 
 async function renderLine(id) {
-  const [data, rel] = await Promise.all([api(`/api/lines/${encodeURIComponent(id)}`), api("/api/reliability").catch(() => null)]);
+  const [data, rel, unusual] = await Promise.all([api(`/api/lines/${encodeURIComponent(id)}`), api("/api/reliability").catch(() => null), api("/api/unusual").catch(() => null)]);
   const [dir0, dir1] = [0, 1].map((d) => data.line.directions.find((x) => x.direction_id === d));
-  const status = el("div", { class: `card line-status ${data.status.status === "normal" && !data.status.detected ? "calm" : "trouble"}` }, statusDetails(data.status));
-  status.style.setProperty("--line-colour", data.line.color || "#777");
   return [
     titleRow(el("h1", { class: "with-badge" }, badge(data.line.id, { link: false }), data.line.name), "line", data.line.id, data.line.name),
-    status,
-    data.line.timetable ? el("p", { class: "notice", role: "status" }, TIMETABLE_NOTE) : staleNotice(data.predictions_as_of, "Train predictions"),
+    data.line.timetable ? null : staleNotice(data.predictions_as_of, "Train predictions"),
+    el("div", { class: "line-page" },
+    el("div", {},
+    lineStateBand(data, unusual),
     lineGlance(data, rel),
+    data.line.timetable ? el("p", { class: "muted small" }, TIMETABLE_NOTE) : null,
     el("div", { class: "grid directions" }, [dir0, dir1].filter(Boolean).map((dir) => directionSummary(data, dir))),
     lineToday(data, rel),
+    data.line.timetable ? null : el("nav", { class: "line-more", "aria-label": "More on this line" },
+      el("a", { class: "line-more-link", href: `#/reliability/replay/${encodeURIComponent(data.line.id)}` }, el("strong", {}, "Replay a past day"), el("span", {}, "Every train over three hours, with the long gaps marked")),
+      el("a", { class: "line-more-link", href: "#/reliability/report" }, el("strong", {}, "Long-term report"), el("span", {}, "Reliability since collection began, against TTC's delay log")))),
+    el("div", {},
     el("h2", {}, "Where the trains are"),
     el(
       "div",
@@ -134,11 +155,8 @@ async function renderLine(id) {
         el("li", {}, el("span", { class: "train at sample" }), "Train at a station"),
         el("li", {}, el("span", { class: "gap sample" }), "Gap well above the schedule"),
       ),
-      el("p", { class: "muted small" }, data.line.timetable ? "Positions follow the timetable. The train lists above give the same information as text." : "Positions are estimated from predicted arrival times. The train lists above give the same information as text."),
-    ),
-    data.line.timetable ? null : el("nav", { class: "line-more", "aria-label": "More on this line" },
-      el("a", { class: "line-more-link", href: `#/reliability/replay/${encodeURIComponent(data.line.id)}` }, el("strong", {}, "Replay a past day"), el("span", {}, "Every train over three hours, with the long gaps marked")),
-      el("a", { class: "line-more-link", href: "#/reliability/report" }, el("strong", {}, "Long-term report"), el("span", {}, "Reliability since collection began, against TTC's delay log"))),
+      el("p", { class: "muted small" }, data.line.timetable ? "Positions follow the timetable. The train lists give the same information as text." : "Positions are estimated from predicted arrival times. The train lists give the same information as text."),
+    ))),
   ];
 }
 
