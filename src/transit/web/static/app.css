@@ -1224,6 +1224,7 @@ details.month[open] > summary { color: var(--text); }
 .heat-cell.empty { background: repeating-linear-gradient(135deg, var(--surface-2) 0 4px, transparent 4px 7px); }
 .uptime-strip { display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; margin: 10px 0; max-width: 620px; }
 .uptime-strip .heat-cell { height: 18px; }
+.uptime-figure { font-family: var(--display); font-size: 2.4rem; line-height: 1; }
 .notify-note { flex-basis: 100%; text-align: right; }
 .notify-note:empty { display: none; }
 .heat-strip.mini { margin-top: 8px; max-width: 360px; gap: 2px; }

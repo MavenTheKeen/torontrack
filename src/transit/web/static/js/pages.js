@@ -39,7 +39,10 @@ function ageText(seconds) {
 }
 
 function healthCard(title, status, ...body) {
-  return el("section", { class: "card" }, el("h3", { class: "with-link" }, title, healthPill(status)), body);
+  // One row a check; anything not healthy is open from the start.
+  const fold = disclosure(`check-${title}`, el("span", { class: "fold-label" }, title), healthPill(status), body);
+  if (status !== "healthy" && fold.tagName === "DETAILS") fold.open = true;
+  return fold;
 }
 
 function checkDetail(check) {
@@ -62,8 +65,8 @@ function uptimeSection(up) {
   const worst = up.days.filter((d) => d.down_minutes > 0).sort((a, b) => b.down_minutes - a.down_minutes).slice(0, 3);
   return [
     el("h2", {}, "This site"),
-    el("div", { class: "card" },
-      el("p", {}, el("strong", {}, `${up.pct}% available`), ` since ${day(up.since)}`),
+    el("div", {},
+      el("p", {}, el("strong", { class: "uptime-figure" }, `${up.pct}%`), ` available since ${day(up.since)}`),
       el("div", { class: "uptime-strip", role: "img", "aria-label": `Availability by day: ${up.pct}% over ${up.days.length} days` },
         up.days.map((d) => el("span", { class: "heat-cell", title: `${day(d.day)}: ${d.pct}%${d.down_minutes ? `, ${d.down_minutes} min unavailable` : ""}`, style: { background: colour(d.pct) } }))),
       worst.length ? el("p", { class: "small" }, "Most time unavailable: ", worst.map((d) => `${day(d.day)} (${d.down_minutes} min)`).join(", "), ".") : null,
@@ -78,17 +81,13 @@ async function renderPipeline() {
   const latest = dbt.latest;
   const dateOf = (iso) => (iso ? dayFmt.format(new Date(iso)) : "–");
   return [
-    el("h1", { class: "with-link" }, "Pipeline status", healthPill(data.overall)),
-    el(
-      "p",
-      { class: "muted" },
-      "Health of the data pipelines behind this site, read from the records each step writes as it runs. ",
-      "Healthy means the last success is recent; delayed or failing means data on this site may be out of date.",
-    ),
+    el("h1", {}, "Pipeline status"),
+    el("section", { class: "answer" },
+      el("h2", {}, data.overall === "healthy" ? "Every feed and load is up to date" : "Some data may be out of date"),
+      el("p", {}, healthPill(data.overall))),
     uptimeSection(uptime && uptime.uptime),
     el("h2", {}, "TTC realtime feeds"),
-    el("p", { class: "muted small" }, "Subway predictions and vehicle positions are polled every 10 seconds, alerts every 30."),
-    ttc.feeds.map((f) =>
+    el("div", { class: "folds" }, ttc.feeds.map((f) =>
       healthCard(
         f.label,
         f.status,
@@ -103,17 +102,19 @@ async function renderPipeline() {
           ? el("p", { class: "muted small" }, `Flags: ${f.last_hour.flag_reasons.map((r) => `${FLAG_LABELS[r.issue] || r.issue} (${numberFmt.format(r.records)})`).join(", ")}. Flagged records are kept; see docs/ttc.md.`)
           : null,
       ),
-    ),
+    )),
+    el("p", { class: "muted small" }, "Subway predictions and vehicle positions are polled every 10 seconds, alerts every 30."),
     drops.snapshots
       ? el(
           "p",
-          {},
+          { class: "muted small" },
           `Feed dropouts today: ${numberFmt.format(drops.dropouts)} of ${numberFmt.format(drops.snapshots)} train snapshots (${drops.pct}%) listed far fewer trains than the minutes before and were skipped, so they never blank this site.`,
         )
       : null,
-    el("h2", {}, "Bike Share"),
+    el("h2", {}, "Loads and builds"),
+    el("div", { class: "folds" },
     healthCard(
-      "Dock availability",
+      "Bike Share docks",
       bikes.status,
       el("p", {}, `Last collection ${ageText(bikes.age_seconds)} · runs every 15 minutes`),
       el(
@@ -140,7 +141,6 @@ async function renderPipeline() {
         ),
       ),
     ),
-    el("h2", {}, "Transformations"),
     healthCard(
       "dbt models and tests",
       dbt.status,
@@ -149,9 +149,8 @@ async function renderPipeline() {
         ? el("p", { class: "muted small" }, `Latest build: ${latest.passed} passed, ${plural(latest.warned, "warning", "warnings")}, ${latest.failed} failed`)
         : null,
     ),
-    el("h2", {}, "Weather"),
     healthCard(
-      "Environment Canada hourly observations",
+      "Weather observations",
       data.weather.status,
       el("p", {}, `Last load ${ageText(data.weather.age_seconds)} · runs hourly`),
       el(
@@ -162,9 +161,8 @@ async function renderPipeline() {
           : "No observations loaded yet",
       ),
     ),
-    el("h2", {}, "TTC schedule"),
     healthCard(
-      "Published timetable",
+      "TTC timetable",
       data.schedule.status,
       el("p", {}, data.schedule.service_end ? `${data.schedule.expired ? "Ran out" : "Runs until"} ${shortDayFmt.format(new Date(`${data.schedule.service_end}T00:00:00Z`))}` : "No schedule loaded"),
       el("p", { class: "muted small" }, `Last checked successfully ${ageText(data.schedule.age_seconds)} · checked daily`),
@@ -172,9 +170,8 @@ async function renderPipeline() {
     ),
     data.roads
       ? [
-          el("h2", {}, "Road restrictions"),
           healthCard(
-            "City of Toronto construction and closures",
+            "Road restrictions",
             data.roads.status,
             el("p", {}, `Last load ${ageText(data.roads.age_seconds)} · runs every 10 minutes`),
             el("p", { class: "muted small" }, `${numberFmt.format(data.roads.in_effect)} restrictions in effect today`),
@@ -183,9 +180,8 @@ async function renderPipeline() {
       : null,
     data.food_inspections
       ? [
-          el("h2", {}, "Food inspections"),
           healthCard(
-            "City of Toronto DineSafe",
+            "Food inspections",
             data.food_inspections.status,
             el("p", {}, `Last load ${ageText(data.food_inspections.age_seconds)} · runs daily`),
             el("p", { class: "muted small" }, `${numberFmt.format(data.food_inspections.premises)} premises. Latest inspection ${data.food_inspections.latest_inspection || "none loaded"}.`),
@@ -194,15 +190,14 @@ async function renderPipeline() {
       : null,
     data.regional
       ? [
-          el("h2", {}, "Regional trains"),
           healthCard(
-            "Metrolinx live positions, delays and alerts",
+            "Regional trains",
             data.regional.status,
             el("p", {}, `Last successful poll ${ageText((data.regional.feeds.vehicles || {}).age_seconds)} · runs every 30 seconds`),
             el("p", { class: "muted small" }, `${numberFmt.format(data.regional.live_trains)} trains reporting now. Alerts last loaded ${ageText((data.regional.feeds.alerts || {}).age_seconds)}, every 2 minutes.`),
           ),
         ]
-      : null,
+      : null),
     data.official_delays
       ? [
           el("h2", {}, "TTC's official delay log"),
@@ -220,7 +215,7 @@ async function renderPipeline() {
     el("h2", {}, "Data collected"),
     el(
       "dl",
-      { class: "card facts" },
+      { class: "facts" },
       el("dt", {}, "Subway history since"), el("dd", {}, dateOf(volume.ttc_since)),
       el("dt", {}, "Train visits recorded"), el("dd", {}, numberFmt.format(volume.rows.ttc_train_visits ?? 0)),
       el("dt", {}, "Gaps between trains measured"), el("dd", {}, numberFmt.format(volume.rows.ttc_headways ?? 0)),
